@@ -16,25 +16,23 @@ from islandora_workbench.checks.validation import validate_url_aliases_action, v
 from islandora_workbench.data_io.csv.csv_process import apply_csv_value_templates, preprocessor_scripts_csv_row
 from islandora_workbench.data_io.output_csv import OutputCSVWriter
 from islandora_workbench.data_io.rollback import RollbackMgr
-from islandora_workbench.drupal.fields import WorkbenchFieldFactory, get_required_bundle_fields, get_field_definitions
-from islandora_workbench.tasks import register_task
+from islandora_workbench.drupal.fields import WorkbenchFieldFactory, get_required_bundle_fields
 from islandora_workbench.tasks.base import Task, validate_media_type_and_extensions
 from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchValidationWarning, WorkbenchException
 from islandora_workbench.utils import get_file_hash_from_local, value_is_numeric, check_file_exists, \
-    get_sequence_indicator_from_filename, file_is_utf8, truncate_csv_value
-from workbench_utils import is_running_in_docker, ping_remote_file, paged_content_ignore_file, \
-    get_page_title_from_template, set_media_type
+    get_sequence_indicator_from_filename, file_is_utf8, truncate_csv_value, ping_remote_file, paged_content_ignore_file, \
+    get_page_title_from_template
+from islandora_workbench.internal import is_running_in_docker
 from islandora_workbench.checks.internal import check_rollback_file_path_directories
 from islandora_workbench.external_scripts import execute_entity_post_task_script
-from islandora_workbench.drupal.client import ping_node, get_term_id_from_uri, get_all_representations_of_term, \
-    create_url_alias, get_entity_fields, ping_view_endpoint, ping_entity_reference_view_endpoint, \
-    verify_node_exists_by_key, ping_media_bundle
-from islandora_workbench.drupal.node import create_node, get_nid_from_url_alias
+from islandora_workbench.drupal.client import get_all_representations_of_term, create_url_alias, \
+    get_entity_fields, ping_view_endpoint, ping_entity_reference_view_endpoint, verify_node_exists_by_key
+from islandora_workbench.drupal.field_definitions import get_field_definitions
+from islandora_workbench.drupal.node import create_node, get_nid_from_url_alias, ping_node
 from islandora_workbench.drupal.media import create_media
-from islandora_workbench.drupal.utils import validate_language_code
+from islandora_workbench.drupal.utils import validate_language_code, get_term_id_from_uri, set_media_type
 
 
-@register_task("create")
 class CreateTask(Task):
 
     name = "create"
@@ -42,7 +40,10 @@ class CreateTask(Task):
 
     def __init__(self, ctx: dict):
         super().__init__(ctx)
-        temp_required_fields = get_required_bundle_fields(self.ctx["config"], "node", self.ctx["config"]["content_type"])
+        self.field_configs["required_bundle_fields"] = get_required_bundle_fields(
+            self.ctx["config"], "node", self.ctx["config"]["content_type"]
+        )
+        temp_required_fields = self.field_configs["required_bundle_fields"]
         temp_required_fields.extend([self.id_field, "title"])
         if (
             self.ctx["config"]["nodes_only"] is False
@@ -51,22 +52,19 @@ class CreateTask(Task):
             and self.ctx["config"]["allow_missing_files"] is False
         ):
             temp_required_fields.append("file")
+        if self.ctx['config']["id_field"] not in self.field_configs["entity_fields"]:
+            temp_required_fields.append(self.ctx['config']["id_field"])
         self.required_fields = tuple(temp_required_fields)
 
         self.field_configs["entity_fields"] = list(
-            get_entity_fields(self.ctx['config'], "node", self.ctx['config']["content_type"]).keys()
+            get_entity_fields(self.ctx, "node", self.ctx['config']["content_type"]).keys()
         )
-        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "node")
-        if self.ctx['config']["id_field"] not in self.field_configs["entity_fields"]:
-            self.field_configs["required_fields"].append(self.ctx['config']["id_field"])
+        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "node", self.ctx['config']["content_type"])
 
         if "additional_files" in self.ctx["config"] and len(self.ctx["config"]["additional_files"]) > 0:
             self.field_configs["additional_files"] = self.ctx["config"]["additional_files"]
         else:
             self.field_configs["additional_files"] = {}
-        self.field_configs["required_bundle_fields"] = get_required_bundle_fields(
-            self.ctx["config"], "node", self.ctx["config"]["content_type"]
-            )
 
         if "output_csv" in self.config_keys and not self.is_check_mode:
             # Add a OutputCSVWriter instance to the context so we can write to the output CSV file from process_row().
@@ -112,7 +110,7 @@ class CreateTask(Task):
 
         self.ctx["log"].info("OK, configuration file has all required values (did not check for optional values).")
 
-        check_rollback_file_path_directories(self.ctx["config"])
+        check_rollback_file_path_directories(self.ctx)
 
         # Perform general checks on the CSV file for a create task.
 
@@ -303,7 +301,7 @@ class CreateTask(Task):
         self.ctx["log"].info("OK, required Drupal fields are present in the CSV file.")
 
         if not self.ctx["config"]["nodes_only"]:
-            validate_media_use_tid(self.ctx["config"])
+            validate_media_use_tid(self.ctx)
             if (
                     "fixity_algorithm" in self.ctx["config"]
                     and self.ctx["config"]["fixity_algorithm"] is not None
@@ -566,7 +564,11 @@ class CreateTask(Task):
 
 
             if "file" in row and len(row["file"]) != 0:
-                validate_media_type_and_extensions(self.ctx, self.id_field, row, "file")
+                media_type = set_media_type(
+                    self.ctx["config"], row["file"].strip(), "file", row
+                )
+                field_configs = get_field_definitions(self.ctx["config"], "media", media_type)
+                validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, field_configs)
 
 
         if "image_alt_text" in row:
@@ -671,7 +673,7 @@ class CreateTask(Task):
             if field_name in row and row[field_name].strip() != "":
                 try:
                     validate_typed_relation_field_value_action(
-                        self.ctx["config"],
+                        self.ctx,
                         self.field_configs["entity_field_definitions"],
                         field_name,
                         row[field_name],
@@ -716,7 +718,7 @@ class CreateTask(Task):
             for parent_nid in parent_nids:
                 if len(parent_nid) > 0:
                     if not ping_node(
-                        self.ctx["config"], parent_nid, warn=False
+                        self.ctx, parent_nid, warn=False
                     ):
                         log_message = ("The 'field_member_of' field in row with ID '" + row[self.ctx["config"][
                             "id_field"]] + "' of your CSV file contains a node ID (" + parent_nid + ") that " + "doesn't exist or is not accessible. See the workbench log for more information.")
@@ -785,7 +787,7 @@ class CreateTask(Task):
         message = f'"Create" task started using config file {self.ctx["config"]["config_file"]}.'
         self.ctx["log"].info(message)
 
-        check_rollback_file_path_directories(self.ctx["config"])
+        check_rollback_file_path_directories(self.ctx)
 
         if self.ctx["config"]["ignore_existing_parent_ids"] is True:
             workbench_execution_start_time = "{:%Y-%m-%d %H:%M:%S}".format(
@@ -1040,7 +1042,7 @@ class CreateTask(Task):
             #        ]
 
         if self.ctx["config"]["paged_content_from_directories_parents_exist"] is True:
-            if ping_node(self.ctx["config"], row["field_member_of"], warn=False) is True:
+            if ping_node(self.ctx, row["field_member_of"], warn=False) is True:
                 # Console output and logging are done in the create_children_from_directory() function.
                 self.create_children_from_directory(
                     row_as_parent, row["field_member_of"]
@@ -1052,7 +1054,7 @@ class CreateTask(Task):
             # We don't want to create the parent node, it already exists.
             return
 
-        node_create_json, node_create_meta = create_node(self.ctx["config"], node)
+        node_create_json, node_create_meta = create_node(self.ctx, node)
         if node_create_meta["status_code"] == 201:
             node_id = node_create_json["nid"][0]["value"]
             node_uri = self.ctx["config"]["host"] + "/node/" + str(node_id)

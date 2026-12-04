@@ -7,72 +7,19 @@ import requests
 
 from islandora_workbench.checks.validation import validate_media_track_value
 from islandora_workbench.drupal import FILE_FIELDS
-from islandora_workbench.drupal.client import create_file, get_term_id_from_uri, find_term_in_vocab, ping_media_bundle, \
-    get_term_uri, issue_request, get_all_representations_of_term
+from islandora_workbench.drupal.client import find_term_in_vocab, ping_media_bundle, get_term_uri, \
+    get_all_representations_of_term, get_mid_from_media_url_alias, ping_media
+from islandora_workbench.drupal.file import create_file
 from islandora_workbench.drupal.node import get_nid_from_url_alias, get_node_title_from_nid
 from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.external_scripts import execute_entity_post_task_script
-from islandora_workbench.utils import check_file_exists, value_is_numeric, get_preprocessed_file_path, \
-    get_mimetype_from_extension, clean_image_alt_text, split_media_track_string
-from workbench_utils import set_media_type, get_oembed_media_types, file_fields
-
-
-def resolve_media_use_term_id(
-    config: dict, media_use_term_id: Union[str, None], node_id: str
-) -> Union[None, str]:
-    """Resolve media use term ID from URI or configuration.
-    Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
-    :param media_use_term_id: str|None - The media use term ID or URI.
-    :param node_id: str - The node ID for logging purposes.
-    :return: str|None - The resolved term ID, or None on failure.
-    """
-    if media_use_term_id is None:
-        media_use_term_id = config.get("export_file_media_use_term_id")
-        if media_use_term_id is None:
-            logging.error(
-                f"No media use term ID provided or configured for node {node_id}."
-            )
-            return None
-    if isinstance(media_use_term_id, str) and media_use_term_id.startswith("http"):
-        term_id = get_term_id_from_uri(config, media_use_term_id)
-        if term_id is False:
-            logging.error(
-                f"Failed to convert URI {media_use_term_id} to term ID for node {node_id}."
-            )
-            return None
-        return term_id
-    return media_use_term_id
-
-
-def get_media_list(
-    config: dict, node_id: str, media_list: list = None
-) -> Union[None, list]:
-    """Retrieve media list for a node if not provided.
-    Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
-    :param node_id: str - The node ID to get media for.
-    :param media_list: list|None - An optional pre-fetched media list.
-    :return: list|None - The media list, or None on failure.
-    """
-    if media_list is not None:
-        return media_list
-    media_list_url = f"{config['host']}/node/{node_id}/media?_format=json"
-    response = issue_request(config, "GET", media_list_url)
-    if response.status_code != 200:
-        logging.error(
-            f"Media list request failed for node {node_id}: {response.status_code}"
-        )
-        return None
-    try:
-        return response.json()
-    except requests.exceptions.JSONDecodeError as e:
-        logging.error(f"Media query for node {node_id} failed: {e}")
-        return None
+from islandora_workbench.utils import check_file_exists, value_is_numeric, get_mimetype_from_extension, clean_image_alt_text, split_media_track_string
+from islandora_workbench.drupal.utils import get_preprocessed_file_path, get_term_id_from_uri, issue_request, \
+    set_media_type, get_media_list, resolve_media_use_term_id, find_file_url_in_media, get_oembed_media_types
 
 
 def create_media(
-    config: dict,
+    ctx: dict,
     filename: str,
     file_fieldname: Union[str, None],
     node_id: str,
@@ -83,8 +30,8 @@ def create_media(
 
     Parameters
     ----------
-     config : dict
-         The configuration settings defined by workbench_config.get_config().
+     ctx : dict
+         The context dictionary containing the configuration and other relevant information.
      filename : string
          The value of the CSV 'file' field for the current node.
      file_fieldname: string|None
@@ -104,10 +51,12 @@ def create_media(
      int|False|None
           The HTTP status code from the attempt to create the media, False if
           it doesn't have sufficient information to create the media, or None
-          if config['nodes_only'] is True.
+          if ctx['config']['nodes_only'] is True.
     """
-    if config["nodes_only"] is True:
+    if ctx["config"]["nodes_only"] is True:
         return None
+
+    config = ctx["config"]
 
     if len(filename.strip()) == 0:
         if file_fieldname is None:
@@ -157,6 +106,18 @@ def create_media(
 
     if filename.startswith("http"):
         if file_result > 0:
+            if ("use_node_title_for_remote_filename" in config and config[
+                "use_node_title_for_remote_filename"] is True):
+                # CSVs for add_media tasks don't contain 'title', so we need to get it.
+                title = get_node_title_from_nid(ctx, node_id)
+                if title is False:
+                    message = f"Cannot access node {node_id}, so cannot get its title for use in media filename. Using filename instead."
+                    logging.warning(message)
+                    csv_row["title"] = os.path.basename(
+                        csv_row[file_fieldname].strip()
+                    )
+                else:
+                    csv_row["title"] = title
             filename = get_preprocessed_file_path(
                 config, file_fieldname, csv_row, node_id, False
             )
@@ -175,20 +136,16 @@ def create_media(
         for media_use_term in media_use_terms:
             if value_is_numeric(media_use_term):
                 media_use_tids.append(media_use_term)
-            if not value_is_numeric(
-                media_use_term
-            ) and media_use_term.strip().startswith("http"):
+            if not value_is_numeric(media_use_term) and media_use_term.strip().startswith("http"):
                 media_use_tids.append(get_term_id_from_uri(config, media_use_term))
-            if not value_is_numeric(
-                media_use_term
-            ) and not media_use_term.strip().startswith("http"):
+            if not value_is_numeric(media_use_term) and not media_use_term.strip().startswith("http"):
                 media_use_tids.append(
                     find_term_in_vocab(
                         config, "islandora_media_use", media_use_term.strip()
                     )
                 )
 
-        media_bundle_response_code = ping_media_bundle(config, media_type)
+        media_bundle_response_code = ping_media_bundle(ctx, media_type)
         if media_bundle_response_code == 404:
             message = (
                 'File "'
@@ -208,7 +165,7 @@ def create_media(
                 # WIP on #572: 'title' applies to node CSVs, for media, it should be 'name'.
                 media_name = csv_row["title"]
             else:
-                media_name = get_node_title_from_nid(config, node_id)
+                media_name = get_node_title_from_nid(ctx, node_id)
                 if not media_name:
                     message = 'Cannot access node " + node_id + ", so cannot get its title for use in media title. Using oEmbed URL instead.'
                     logging.warning(message)
@@ -221,7 +178,7 @@ def create_media(
                 # WIP on #572: 'title' applies to node CSVs, for media, it should be 'name'.
                 media_name = csv_row["title"]
             else:
-                media_name = get_node_title_from_nid(config, node_id)
+                media_name = get_node_title_from_nid(ctx, node_id)
                 if not media_name:
                     message = 'Cannot access node " + node_id + ", so cannot get its title for use in media title. Using filename instead.'
                     logging.warning(message)
@@ -565,13 +522,13 @@ def create_media(
 
 
 def get_node_media_ids(
-    config: dict, node_id: str, media_use_tids: list = None, media_type: str = None
+    ctx: dict, node_id: str, media_use_tids: list = None, media_type: str = None
 ) -> Union[bool, list]:
     """Gets a list of media IDs for a node.
     Parameters
         ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
+        ctx : dict
+            The context dictionary containing configuration, logging and other relevant information.
         node_id : string
             The ID of the node to delete media from.
         media_use_tids : list
@@ -596,7 +553,7 @@ def get_node_media_ids(
                 and media_use_tids[i].strip().startswith("http") is True
             ):
                 media_use_tid_info = get_all_representations_of_term(
-                    config,
+                    ctx["config"],
                     vocab_id="islandora_media_use",
                     uri=media_use_tids[i],
                 )
@@ -606,7 +563,7 @@ def get_node_media_ids(
                     and media_use_tids[i].strip().startswith("http") is False
             ):
                 media_use_tid_info = get_all_representations_of_term(
-                    config,
+                    ctx["config"],
                     vocab_id="islandora_media_use",
                     name=media_use_tids[i],
                 )
@@ -615,8 +572,8 @@ def get_node_media_ids(
                 media_use_tids[i] = media_use_tids[i]
 
     media_id_list = list()
-    url = f"{config['host']}/node/{node_id}/media?_format=json"
-    response = issue_request(config, "GET", url)
+    url = f"{ctx['config']['host']}/node/{node_id}/media?_format=json"
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         body = response.json()
         for media in body:
@@ -632,8 +589,7 @@ def get_node_media_ids(
         return media_id_list
     else:
         message = f"Attempt to get media list for node ID {node_id} returned a {response.status_code} status code."
-        print("Error: " + message)
-        logging.warning(message)
+        ctx["log"].error(message)
         return False
 
 
@@ -849,7 +805,7 @@ def get_media_file_url(
     if resolved_term_id is None:
         return False
 
-    file_url = find_file_url_in_media(config, media_list, resolved_term_id, node_id)
+    file_url = find_file_url_in_media(media_list, resolved_term_id, node_id)
     if not file_url:
         return False
 
@@ -873,34 +829,6 @@ def get_media_file_url(
     return file_url
 
 
-def find_file_url_in_media(
-    config: dict, media_list: list, media_use_term_id: str, node_id: str
-) -> Union[None, str]:
-    """Find the file URL in media entries matching the use term.
-    Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
-    :param media_list: list - The list of media entries.
-    :param media_use_term_id: str - The media use term ID to match.
-    :param node_id: str - The node ID for logging purposes.
-    :return: str|None - The file URL, or None if not found.
-    """
-    for media in media_list:
-        for file_field in file_fields:
-            if file_field in media:
-                media_use_terms = media.get("field_media_use", [])
-                media_use_ids = [term.get("target_id") for term in media_use_terms]
-                if media_use_term_id in media_use_ids:
-                    file_info = media[file_field]
-                    if len(file_info) > 0:
-                        file_url = file_info[0].get("url")
-                        if file_url:
-                            return file_url
-    logging.warning(
-        f"No valid media found for node {node_id} with use term {media_use_term_id}"
-    )
-    return None
-
-
 def get_media(ctx: dict, media_id: Union[str, int]) -> dict:
     """Retrieve the JSON body of a media entity from Drupal.
     Parameters
@@ -913,7 +841,7 @@ def get_media(ctx: dict, media_id: Union[str, int]) -> dict:
     else:
         endpoint = f"{ctx['config']['host']}/media/{media_id}/edit?_format=json"
 
-    response = issue_request(ctx["config"], "GET", endpoint)
+    response = issue_request(ctx, "GET", endpoint)
     if response.status_code == 200:
         return response.json()
     else:
@@ -930,8 +858,8 @@ def delete_media_file(ctx: dict, media_id: Union[str, int], file_id: Union[str, 
     :param file_id: str|int - The file ID to delete.
     :return: bool - True if the file was deleted successfully, False otherwise.
     """
-    file_endpoint = f"{ctx["config"]["host"]}/entity/file/{file_id}?_format=json"
-    file_response = issue_request(ctx["config"], "DELETE", file_endpoint)
+    file_endpoint = f"{ctx['config']['host']}/entity/file/{file_id}?_format=json"
+    file_response = issue_request(ctx, "DELETE", file_endpoint)
     if file_response.status_code == 204:
         ctx["log"].info(
             f"File {file_id} (from media {media_id}) deleted."
@@ -957,13 +885,62 @@ def find_file_id_in_media(media_json: dict) -> Union[None, int]:
     return None
 
 
-def get_media_field_values(config: dict, media_id: Union[int, str]) -> dict:
+def get_media_field_values(ctx: dict, media_id: Union[int, str]) -> dict:
     """Get a media's field data so we can use it during PATCH updates, which replace a field's values."""
-    if config["standalone_media_url"] is True:
-        media_url = config["host"] + "/media/" + media_id + "?_format=json"
+    if ctx["config"]["standalone_media_url"] is True:
+        media_url = ctx["config"]["host"] + "/media/" + media_id + "?_format=json"
     else:
-        media_url = config["host"] + "/media/" + media_id + "/edit?_format=json"
+        media_url = ctx["config"]["host"] + "/media/" + media_id + "/edit?_format=json"
 
-    get_media_response = issue_request(config, "GET", media_url)
+    get_media_response = issue_request(ctx, "GET", media_url)
     media_fields = get_media_response.json()
     return media_fields
+
+
+
+def extract_media_id(ctx: dict, media_csv_row: dict) -> Union[str, None]:
+    """Extract the media entity's ID from the CSV row.
+
+    Parameters
+    ----------
+    ctx : dict
+        The context dictionary containing the configuration and other relevant information.
+    media_csv_row : OrderedDict
+        The CSV row containing the media entity's field names and values.
+
+    Returns
+    -------
+    str|None
+        The media entity's ID if it could be extracted from the CSV row and is valid, otherwise None.
+    """
+    if "media_id" not in media_csv_row:  # Media ID column is missing
+        logging.error("Media ID column missing in CSV file.")
+        return None
+
+    if not media_csv_row["media_id"]:  # Media ID column is present but empty
+        logging.error("Row with empty media_id column detected in CSV file.")
+        return None
+
+    # If media ID is not numeric, assume it is a media URL alias.
+    if not value_is_numeric(media_csv_row["media_id"]):
+        # Note that this function returns False if the media URL alias does not exist.
+        media_id = get_mid_from_media_url_alias(ctx, media_csv_row["media_id"])
+        # Media URL alias does not exist.
+        if media_id is False:
+            logging.error(
+                "Media URL alias %s does not exist.", media_csv_row["media_id"]
+            )
+            return None
+        else:
+            return str(media_id)
+    # If media ID is numeric, use it as is, if it is a valid media ID
+    else:
+        media_response_code = ping_media(ctx, media_csv_row["media_id"])
+        if media_response_code is not True:
+            logging.error("Media ID %s does not exist.", media_csv_row["media_id"])
+            return None
+        # If media ID exists, use it as is (since this is a string)
+        else:
+            return media_csv_row["media_id"]
+
+

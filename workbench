@@ -14,16 +14,19 @@ from islandora_workbench.checks.validation import validate_input_dir
 from islandora_workbench.drupal import issue_request, verify_node_exists_by_key
 from islandora_workbench.data_io.csv.csv_process import preprocessor_scripts_csv_row
 from islandora_workbench.data_io.rollback import write_rollback_config, prep_rollback_csv
-from islandora_workbench.drupal.client import ping_node, ping_term, create_url_alias, patch_image_alt_text, create_file, \
-    get_term_field_values
-from islandora_workbench.drupal.node import get_node_media_summary, get_nid_from_url_alias
+from islandora_workbench.drupal.client import create_url_alias, patch_image_alt_text, get_term_field_values, check_drupal_core_version
+from islandora_workbench.drupal.file import create_file
+from islandora_workbench.drupal.fields import ping_term
+from islandora_workbench.drupal.node import get_node_media_summary, get_nid_from_url_alias, set_model_from_extension, \
+    ping_node
 from islandora_workbench.drupal.media import create_media, get_media_field_values
+from islandora_workbench.drupal.utils import set_media_type
 from islandora_workbench.external_scripts import execute_bootstrap_script, execute_script_to_run, \
     execute_entity_post_task_script, execute_shutdown_script
 from islandora_workbench.startup import quick_delete_media, quick_delete_node
 from islandora_workbench.tasks.create import create_children_from_directory
 from islandora_workbench.utils import truncate_csv_value, create_temp_dir, prompt_user, \
-    check_integration_module_version, check_drupal_core_version, download_remote_archive_file, unzip_archive
+    check_integration_module_version, download_remote_archive_file, unzip_archive, get_additional_files_config
 from workbench_checks import check_input
 from workbench_utils import *
 import workbench_fields
@@ -1332,9 +1335,7 @@ def update_media() -> None:
             logging.error("Row with empty media_id column detected in CSV file.")
             return None
 
-        if not value_is_numeric(
-            media_csv_row["media_id"]
-        ):  # If media ID is not numeric, assume it is a media URL alias
+        if not value_is_numeric(media_csv_row["media_id"]):  # If media ID is not numeric, assume it is a media URL alias
             media_id = get_mid_from_media_url_alias(
                 config, media_csv_row["media_id"]
             )  # Note that this function returns False if the media URL alias does not exist
@@ -2360,7 +2361,7 @@ def export_csv():
     """Export a CSV file with values, in Islandora Workbench format,
     for each node in the input CSV.
     """
-    from workbench_export import CSVExporter
+    from islandora_workbench.export import CSVExporter
 
     if (
         config["export_file_directory"] is not None
@@ -2396,7 +2397,7 @@ def export_csv():
 
 def get_data_from_view():
     """Retrieve data from a Drupal View via its REST export display."""
-    from workbench_export import ViewExporter
+    from islandora_workbench.export import ViewExporter
 
     message = f'"Get data from View" task started using config file {args.config}.'
     logging.info(message)

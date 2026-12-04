@@ -1,12 +1,14 @@
+import copy
 import json
 import logging
+import os
 import re
 from typing import Union
 
 import requests
 
-from islandora_workbench.drupal.client import issue_request, get_term_name
-from islandora_workbench.utils import value_is_numeric
+from islandora_workbench.drupal.utils import get_term_id_from_uri, issue_request
+from islandora_workbench.utils import value_is_numeric, integration_supports_field_bundle
 
 
 def create_node(ctx: dict, node_data: dict) -> tuple[dict, dict]:
@@ -18,7 +20,7 @@ def create_node(ctx: dict, node_data: dict) -> tuple[dict, dict]:
     node_headers = {"Content-Type": "application/json"}
     node_endpoint = "/node?_format=json"
     node_response = issue_request(
-        ctx["config"], "POST", node_endpoint, node_headers, node_data, None
+        ctx, "POST", node_endpoint, node_headers, node_data, None
     )
     response_dict = {
         "status_code": node_response.status_code,
@@ -48,7 +50,7 @@ def update_node(ctx: dict, node_id: Union[int, str], node_data: dict) -> dict:
     node_headers = {"Content-Type": "application/json"}
     node_endpoint = f"{ctx['config']['host']}/node/{node_id}?_format=json"
     node_response = issue_request(
-        ctx["config"], "PATCH", node_endpoint, node_headers, node_data, None
+        ctx, "PATCH", node_endpoint, node_headers, node_data, None
     )
     response_dict = {
         "status_code": node_response.status_code,
@@ -76,46 +78,56 @@ def delete_node(ctx: dict, node_id: Union[int, str]) -> dict:
     :return: dict - A dict of response, keys include status_code and response_body.
     """
     node_endpoint = ctx["config"]["host"] + "/node/" + str(node_id) + "?_format=json"
-    node_response = issue_request(ctx["config"], "DELETE", node_endpoint)
+    node_response = issue_request(ctx, "DELETE", node_endpoint)
     return {
         "status_code": node_response.status_code,
         "response_body": node_response.text,
     }
 
 
-def get_node_field_values(config: dict, nid: Union[int, str]) -> dict:
-    """Get a node's field data so we can use it during PATCH updates, which replace a field's values."""
+def get_node_field_values(ctx: dict, nid: Union[int, str]) -> dict:
+    """Get a node's field data so we can use it during PATCH updates, which replace a field's values.
+    :param ctx: dict - The configuration settings and logging context.
+    :param nid: int|str - The ID of the node to retrieve field values for
+    :return: dict - A dict of response, keys include success, status_code and response_body.
+    """
     if value_is_numeric(nid) is False:
-        nid = get_nid_from_url_alias(config, nid)
-    node_url = config["host"] + "/node/" + str(nid) + "?_format=json"
-    response = issue_request(config, "GET", node_url)
-    node_fields = response.json()
-    return node_fields
+        nid = get_nid_from_url_alias(ctx, nid)
+    node_url = ctx["config"]["host"] + "/node/" + str(nid) + "?_format=json"
+    response = issue_request(ctx, "GET", node_url)
+    result = {
+        "success": response.status_code == 200,
+        "status_code": response.status_code,
+        "response_body": response.json(),
+    }
+    return result
 
 
-def get_media_from_node(config: dict, nid: str) -> dict:
+def get_media_from_node(ctx: dict, nid: str) -> dict:
     """Get the media list for a node.
-    :param config: dict - The configuration settings defined by workbench_config.get_config().
+    :param ctx: dict - The configuration settings and logging context.
     :param nid: str - Node ID of the node being linked to by the media.
     :return: dict - The media list json for the node.
     """
     url = f"/node/{nid}/media?_format=json"
     try:
-        response = issue_request(config, "GET", url)
+        response = issue_request(ctx, "GET", url)
         return response.json()
     except Exception as e:
-        message = f"Getting media list for \"{config['host']}{url}\" returned an error."
-        print(f"Error: {message} See log for more detail.")
-        logging.error(f"{message} Detail: {e}")
+        message = f"Getting media list for \"{ctx['config']['host']}{url}\" returned an error."
+        ctx["log"].error(
+            message,
+            log_message=f"{message} Detail: {e}",
+        )
         return {}
 
-def get_node_media_summary(config: dict, nid: str) -> str:
+def get_node_media_summary(ctx: dict, nid: str) -> str:
     """Generates a formatted summary of what media a node has.
 
     Params
     ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
+        ctx : dict
+            The configuration settings and logging context.
         nid : string
             Node ID of the node being linked to by the media.
     Return
@@ -123,21 +135,21 @@ def get_node_media_summary(config: dict, nid: str) -> str:
         str
             The summary.
     """
-    media_list = get_media_from_node(config, nid)
+    media_list = get_media_from_node(ctx, nid)
     media_use_terms = [m["target_id"] for media in media_list if "field_media_use" in media for m in media["field_media_use"]]
     media_use_terms.sort()
     return "; ".join(media_use_terms).strip()
 
 
-def get_nid_from_url_alias(config: dict, url_alias_to_query: str) -> Union[int, bool]:
+def get_nid_from_url_alias(ctx: dict, url_alias_to_query: Union[str, int]) -> Union[int, bool]:
     """Gets a node ID from a URL alias. This function also works on canonical
     URLs, e.g. https://localhost:8000/node/1648 and URL aliases without a hostname,
     e.g., /i_am_an_alias.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The configuration settings and logging context.
     url_alias_to_query : string
         The full URL alias (or canonical URL), including https://, etc.
     Returns
@@ -145,6 +157,7 @@ def get_nid_from_url_alias(config: dict, url_alias_to_query: str) -> Union[int, 
     int|boolean
         The node ID, or False if the URL cannot be found.
     """
+    config = ctx["config"]
     if not url_alias_to_query:
         return False
 
@@ -163,7 +176,7 @@ def get_nid_from_url_alias(config: dict, url_alias_to_query: str) -> Union[int, 
             f'{config["host"]}/{url_alias_to_query.lstrip("/")}?_format=json'
         )
 
-    alias_query_response = issue_request(config, "GET", alias_query_url)
+    alias_query_response = issue_request(ctx, "GET", alias_query_url)
     if alias_query_response.status_code != 200:
         return False
     else:
@@ -193,13 +206,13 @@ def get_nid_from_url_without_config(url: str) -> Union[int, bool]:
         return media["nid"][0]["value"]
 
 
-def get_node_title_from_nid(config: dict, node_id: str) -> Union[str, bool]:
+def get_node_title_from_nid(ctx: dict, node_id: str) -> Union[str, bool]:
     """Get node title from Drupal.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The configuration settings and logging context.
     node_id : string
         The node ID for the node title being fetched.
     Returns
@@ -207,10 +220,143 @@ def get_node_title_from_nid(config: dict, node_id: str) -> Union[str, bool]:
     str|boolean
         The node title, or False if the URL does not return HTTP status 200.
     """
+    config = ctx["config"]
     node_url = config["host"] + "/node/" + node_id + "?_format=json"
-    node_response = issue_request(config, "GET", node_url)
+    node_response = issue_request(ctx, "GET", node_url)
     if node_response.status_code == 200:
         node_dict = json.loads(node_response.text)
         return node_dict["title"][0]["value"]
     else:
         return False
+
+
+def set_model_from_extension(file_name: str, config: dict) -> Union[None, str, dict]:
+    """Using configuration options, determine which Islandora Model value
+    to assign to nodes created from files. Options are either a single model
+    or a set of mappings from file extension to Islandora Model term ID.
+
+    Parameters
+    ----------
+    file_name : str
+        Filename that will be checked to determine Islandora Model value(s).
+    config : dict
+        The configuration settings defined by workbench_config.get_config().
+
+
+    Returns
+    -------
+    None|str|dict
+        None is returned if 'task' is not set to 'create_from_files'.
+
+        str is returned if 'model' config value is set, a single model term ID is str returned.
+
+        dict is returned if 'models' config value is set, a dict with a mapping of URIs or Islandora Model term ID(s)
+        to file extension(s) is returned.
+        TODO: There is a possibility in "models" we miss the two return statements. There should be a default.
+    """
+    if config["task"] != "create_from_files":
+        return None
+
+    if "model" in config:
+        return config["model"]
+
+    extension_with_dot = os.path.splitext(file_name)[1]
+    extension = extension_with_dot[1:]
+    normalized_extension = extension.lower()
+    for model_tids in config["models"]:
+        for tid, extensions in model_tids.items():
+            if str(tid).startswith("http"):
+                tid = get_term_id_from_uri(config, tid)
+            if normalized_extension in extensions:
+                return tid
+            # If the file's extension is not listed in the config,
+            # We use the term ID that contains an empty extension.
+            if "" in extensions:
+                return tid
+
+
+def ping_node(
+    ctx: dict,
+    nid_to_ping: Union[str, int],
+    method: str = "HEAD",
+    return_json: bool = False,
+    warn: bool = True,
+) -> Union[bool, str]:
+    """Ping the node to see if it exists.
+
+    Note that HEAD requests do not return a response body.
+
+    Parameters
+    ----------
+    ctx : dict
+        The configuration settings and logging context.
+    nid_to_ping : string|int
+        Node ID/URL/alias of the node to be pinged.
+    method: string, optional
+        Either 'HEAD' or 'GET'.
+    return_json: boolean, optional
+        If True, return the entire response body to the caller.
+    warn: boolean, optional
+       If True, write a log entry.
+
+    Returns
+    ------
+     boolean|str
+        True if method is HEAD and node was found, the response JSON response
+        body if method was GET. False if request returns a non-allowed status code.
+    """
+    config = ctx["config"]
+    incoming_nid_to_ping = copy.copy(nid_to_ping)
+    if nid_to_ping is False:
+        if warn is True:
+            logging.warning(
+                "Can't perform node ping because the provided node ID was 'False'."
+            )
+        return False
+
+    if value_is_numeric(nid_to_ping) is False:
+        nid_to_ping = get_nid_from_url_alias(ctx, nid_to_ping)
+    url_to_ping = config["host"] + "/node/" + str(nid_to_ping) + "?_format=json"
+    response = issue_request(ctx, method.upper(), url_to_ping)
+    allowed_status_codes = [200, 301, 302]
+    if response.status_code in allowed_status_codes:
+        if return_json is True:
+            return response.text
+        else:
+            return True
+    else:
+        if warn is True:
+            logging.warning(
+                "(%s) ping on node %s (using node ID %s) returned a %s status code.",
+                method.upper(),
+                url_to_ping,
+                incoming_nid_to_ping,
+                response.status_code,
+            )
+        return False
+
+
+
+def ping_content_type(ctx: dict) -> int:
+    """Ping the content_type set in the configuration to see if it exists.
+    Parameters
+    ----------
+    config : dict
+        The configuration settings defined by workbench_config.get_config().
+    Returns
+    -------
+    int
+        The HTTP response code.
+    """
+    config = ctx["config"]
+    url = (
+        f"{config['host']}/islandora_workbench_integration/node_actions/entity_field_bundle/node/{config['content_type']}"
+        if integration_supports_field_bundle(ctx)
+        else (
+            f"{config['host']}/islandora_workbench_integration/node_actions/entity_display/node/{config['content_type']}"
+            if config["use_workbench_permissions"]
+            else f"{config['host']}/entity/entity_form_display/node.{config['content_type']}.default?_format=json"
+        )
+    )
+
+    return issue_request(ctx, "GET", url).status_code

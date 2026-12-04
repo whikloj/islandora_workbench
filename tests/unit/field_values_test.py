@@ -3,32 +3,30 @@ Do not require a live Drupal.
 
 Incomplete. Tracking issue is https://github.com/mjordan/islandora_workbench/issues/424.
 """
-
-import sys
-import os
-import unittest
-from pathlib import Path
+import re
 
 from unittest import mock
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent.parent))
-import workbench_fields
+from islandora_workbench.drupal import fields
+from tests.workbench_test_class import TestReporter
 
 
-class TestSimpleField(unittest.TestCase):
+class TestSimpleField:
 
     def test_simple_field_edtf_validate(self):
-        config = dict()
+        ctx = dict()
+        ctx["log"] = TestReporter()
+        ctx["config"] = {"task": "create"}
         field_definitions = {"field_foo": {"field_type": "edtf"}}
 
-        with self.assertLogs() as message:
+        for message in ctx["log"].messages:
             input = ["1900", "1xxx", "1901", "1902"]
-            field = workbench_fields.SimpleField()
+            field = fields.SimpleField()
             output = field.remove_invalid_values(
-                config, field_definitions, "field_foo", input
+                ctx, field_definitions, "field_foo", input
             )
-            self.assertEqual(output, ["1900", "1901", "1902"])
-            self.assertRegex(str(message.output), r"is not a valid EDTF field value.")
+            assert output == ["1900", "1901", "1902"]
+            assert re.search(r"is not a valid EDTF field value.", message)
 
 
 """
@@ -69,10 +67,12 @@ class TestLinkField(unittest.TestCase):
 """
 
 
-class TestAuthorityLinkField(unittest.TestCase):
+class TestAuthorityLinkField:
 
     def test_authority_link_field_validate(self):
-        config = dict()
+        ctx = dict()
+        ctx["log"] = TestReporter()
+        ctx["config"] = {"task": "create"}
         field_definitions = {
             "field_foo": {
                 "field_type": "authority_link",
@@ -80,18 +80,18 @@ class TestAuthorityLinkField(unittest.TestCase):
             }
         }
 
-        with self.assertLogs() as message:
+        for message in ctx["log"].messages:
             input = [
                 "foo%%https://foo.com%%Foo authority record",
                 "xxx%%https://xxx.com",
             ]
-            field = workbench_fields.AuthorityLinkField()
+            field = fields.AuthorityLinkField()
             output = field.remove_invalid_values(
-                config, field_definitions, "field_foo", input
+                ctx, field_definitions, "field_foo", input
             )
-            self.assertEqual(output, ["foo%%https://foo.com%%Foo authority record"])
-            self.assertRegex(
-                str(message.output), r"xxx.*not a valid Authority Link field value"
+            assert output == ["foo%%https://foo.com%%Foo authority record"]
+            assert re.search(
+                r"xxx.*not a valid Authority Link field value", message
             )
 
 
@@ -100,10 +100,10 @@ def mocked_request_ping_taxonomy_term(*args, **kwargs):
     return True
 
 
-class TestEntityReferenceField(unittest.TestCase):
+class TestEntityReferenceField:
 
     @mock.patch(
-        "workbench_fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
+        "islandora_workbench.drupal.fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
     )
     def test_entity_reference_field_validate_single(self, mocked_request):
         input = [
@@ -121,18 +121,21 @@ class TestEntityReferenceField(unittest.TestCase):
                 "target_type": "taxonomy_term",
             }
         }
-        config = {
-            "task": "create",
-            "host": "http://example.host",
-            "export_csv_term_mode": "tid",
-            "subdelimiter": "|",
+        ctx = {
+            "log": TestReporter(),
+            "config": {
+                "task": "create",
+                "host": "http://example.host",
+                "export_csv_term_mode": "tid",
+                "subdelimiter": "|",
+            }
         }
-        field = workbench_fields.EntityReferenceField()
-        output = field.serialize(config, field_definitions, "field_subject", input)
-        self.assertEqual("105", output)
+        field = fields.EntityReferenceField()
+        output = field.serialize(ctx, field_definitions, "field_subject", input)
+        assert "105" == output
 
     @mock.patch(
-        "workbench_fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
+        "islandora_workbench.drupal.fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
     )
     def test_entity_reference_field_validate_two(self, mocked_request):
         input = [
@@ -156,18 +159,21 @@ class TestEntityReferenceField(unittest.TestCase):
                 "target_type": "taxonomy_term",
             }
         }
-        config = {
-            "task": "create",
-            "host": "http://example.host",
-            "export_csv_term_mode": "tid",
-            "subdelimiter": "|",
+        ctx = {
+            "log": TestReporter(),
+            "config": {
+                "task": "create",
+                "host": "http://example.host",
+                "export_csv_term_mode": "tid",
+                "subdelimiter": "|",
+            }
         }
-        field = workbench_fields.EntityReferenceField()
-        output = field.serialize(config, field_definitions, "field_subject", input)
-        self.assertEqual("105|251", output)
+        field = fields.EntityReferenceField()
+        output = field.serialize(ctx, field_definitions, "field_subject", input)
+        assert "105|251" == output
 
     @mock.patch(
-        "workbench_fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
+        "islandora_workbench.drupal.fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
     )
     def test_entity_reference_field_validate_not_exist(self, mocked_request):
         input = [
@@ -192,16 +198,16 @@ class TestEntityReferenceField(unittest.TestCase):
                 "target_type": "taxonomy_term",
             }
         }
-        config = {
-            "task": "create",
-            "host": "http://example.host",
-            "export_csv_term_mode": "tid",
-            "subdelimiter": "|",
+        ctx = {
+            "log": TestReporter(),
+            "config": {
+                "task": "create",
+                "host": "http://example.host",
+                "export_csv_term_mode": "tid",
+                "subdelimiter": "|",
+            }
         }
-        field = workbench_fields.EntityReferenceField()
-        output = field.serialize(config, field_definitions, "field_subject", input)
-        self.assertEqual("105|251", output)
+        field = fields.EntityReferenceField()
+        output = field.serialize(ctx, field_definitions, "field_subject", input)
+        assert "105|251" == output
 
-
-if __name__ == "__main__":
-    unittest.main()

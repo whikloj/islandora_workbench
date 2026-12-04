@@ -1,10 +1,8 @@
 from typing import Union
 
 from islandora_workbench.drupal.media import get_node_media_ids
-from islandora_workbench.tasks import register_task
 from islandora_workbench.tasks.update_media import UpdateMediaTask
 
-@register_task("update_media_by_node")
 class UpdateMediaByNodeTask(UpdateMediaTask):
 
     name = "update_media_by_node"
@@ -18,7 +16,7 @@ class UpdateMediaByNodeTask(UpdateMediaTask):
             return None
 
         media_ids = get_node_media_ids(
-            self.ctx["config"],
+            self.ctx,
             node_id,
             self.ctx["config"]["update_media_by_node_media_use_tids"],
             self.ctx["config"]["media_type"]

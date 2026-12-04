@@ -6,21 +6,20 @@ from typing import Union
 from progress_bar import InitBar
 
 from islandora_workbench.data_io.rollback import RollbackMgr
-from islandora_workbench.drupal.fields import get_required_bundle_fields, get_field_definitions
+from islandora_workbench.drupal.fields import get_required_bundle_fields
 from islandora_workbench.exceptions import WorkbenchValidationException
-from islandora_workbench.tasks import register_task
 from islandora_workbench.tasks.base import Task
 from islandora_workbench.utils import value_is_numeric
-from workbench_utils import set_model_from_extension, set_media_type
 from islandora_workbench.external_scripts import execute_entity_post_task_script
 from islandora_workbench.drupal.client import get_entity_fields
-from islandora_workbench.drupal.node import create_node
+from islandora_workbench.drupal.field_definitions import get_field_definitions
+from islandora_workbench.drupal.node import create_node, set_model_from_extension
 from islandora_workbench.drupal.media import create_media
+from islandora_workbench.drupal.utils import set_media_type
 from islandora_workbench.data_io.output_csv import OutputCSVWriter
 
 
 
-@register_task("create_from_files")
 class CreateFromFilesTask(Task):
 
     name = "create_from_files"
@@ -74,7 +73,7 @@ class CreateFromFilesTask(Task):
             raise WorkbenchValidationException(message)
 
         self.field_configs["entity_fields"] = list(
-            get_entity_fields(self.ctx['config'], "node", self.ctx['config']["content_type"]).keys()
+            get_entity_fields(self.ctx, "node", self.ctx['config']["content_type"]).keys()
         )
 
     def rows(self):
@@ -124,7 +123,7 @@ class CreateFromFilesTask(Task):
         node_json = {"type": [{"target_id": self.ctx["config"]["content_type"], "target_type": "node_type"}],
             "title": [{"value": filename_without_extension}], }
 
-        entity_fields = get_entity_fields(self.ctx["config"], "node", self.ctx["config"]["content_type"]).keys()
+        entity_fields = get_entity_fields(self.ctx, "node", self.ctx["config"]["content_type"]).keys()
         if "field_model" in entity_fields:
             islandora_model = set_model_from_extension(file_name, self.ctx["config"])
             node_json["field_model"] = [{"target_id": islandora_model, "target_type": "taxonomy_term"}]

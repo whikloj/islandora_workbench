@@ -11,11 +11,10 @@ import edtf_validate.valid_edtf
 from islandora_workbench.data_io.csv.csv_reader import CsvReader
 from islandora_workbench.exceptions import WorkbenchValidationException
 
-from islandora_workbench.utils import service_file_present, value_is_numeric
-from islandora_workbench.drupal.client import ping_url_alias, get_term_id_from_uri, get_term_vocab, find_term_in_vocab, \
-    ping_uid, ping_view_endpoint
-from islandora_workbench.drupal.utils import validate_language_code
-
+from islandora_workbench.utils import value_is_numeric, get_field_vocabularies
+from islandora_workbench.drupal.client import ping_url_alias, get_term_vocab, find_term_in_vocab, \
+    ping_uid, ping_view_endpoint, service_file_present
+from islandora_workbench.drupal.utils import validate_language_code, get_term_id_from_uri, issue_request
 
 
 def validate_geolocation_fields_action(
@@ -257,14 +256,14 @@ def validate_node_uid_action(
 
 
 def validate_typed_relation_field_value_action(
-    config: dict,
+    ctx: dict,
     field_definitions: dict,
     csv_field_name: str,
     csv_field_value: str,
     row_id: int,
 ) -> bool:
     """Validate that the value(s) in 'csv_field_value' are valid for a typed relation field.
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing configuration, logging and other relevant information.
     :param field_definitions: dict - The dictionary of field definitions.
     :param csv_field_name: str - The name of the CSV field to validate.
     :param csv_field_value: str - The value from the CSV field to validate.
@@ -275,8 +274,8 @@ def validate_typed_relation_field_value_action(
     new_terms_present = False
     vocabularies = False
     if "vocabularies" in field_definitions[csv_field_name]:
-        vocabularies = get_field_vocabularies(config, field_definitions, csv_field_name)
-    delimited_field_values = csv_field_value.split(config["subdelimiter"])
+        vocabularies = get_field_vocabularies(ctx["config"], field_definitions, csv_field_name)
+    delimited_field_values = csv_field_value.split(ctx["config"]["subdelimiter"])
     for field_value in delimited_field_values:
         if len(field_value) == 0:
             continue
@@ -316,11 +315,11 @@ def validate_typed_relation_field_value_action(
                 term_to_check = re.sub("^[0-9a-zA-Z]+:[0-9a-zA-Z]+:", "", field_value)
                 delimited_field_values_without_relator_strings.append(term_to_check)
 
-                field_value_to_check = config["subdelimiter"].join(
+                field_value_to_check = ctx["config"]["subdelimiter"].join(
                     delimited_field_values_without_relator_strings
                 )
                 if validate_taxonomy_reference_value_action(
-                    config,
+                    ctx,
                     field_definitions,
                     csv_field_name,
                     field_value_to_check,
@@ -344,14 +343,14 @@ def validate_numeric_field_action(config: dict, row: dict, field_name: str, is_d
     delimited_field_values = row[field_name].split(config["subdelimiter"])
     for field_value in delimited_field_values:
         if len(field_value.strip()):
-            if not value_is_numeric(field_value.strip(), allow_decimals=is_decimal):
+            if not value_is_numeric(field_value.strip()):
                 message = ('Value in field "' + field_name + '" in row with ID ' + row[
                     config["id_field"]] + " (" + field_value + ") is not a valid " + "decimal" if is_decimal else "integer" + " value.")
                 raise WorkbenchValidationException(message)
 
 
 def validate_taxonomy_reference_value_action(
-    config: dict,
+    ctx: dict,
     field_definitions: dict,
     csv_field_name: str,
     csv_field_value: str,
@@ -359,7 +358,7 @@ def validate_taxonomy_reference_value_action(
 ) -> bool:
     """Validate that the value(s) in 'csv_field_value' exist in the vocabularies or are valid to add.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing configuration, logging and other relevant information.
     :param field_definitions: dict - The dictionary of field definitions.
     :param csv_field_name: str - The name of the CSV field to validate.
     :param csv_field_value: str - The value from the CSV field to validate.
@@ -376,12 +375,12 @@ def validate_taxonomy_reference_value_action(
         return False
 
     this_fields_vocabularies = get_field_vocabularies(
-        config, field_definitions, csv_field_name
+        ctx["config"], field_definitions, csv_field_name
     )
 
     this_field_vocabularies_string = ",".join(this_fields_vocabularies)
 
-    terms_to_check = csv_field_value.split(config["subdelimiter"])
+    terms_to_check = csv_field_value.split(ctx["config"]["subdelimiter"])
     terms_with_errors = []
     new_terms_to_add = []
     for field_value in terms_to_check:
@@ -425,12 +424,12 @@ def validate_taxonomy_reference_value_action(
             # Check to see if field_value is a member of the field's vocabularies. First, check whether field_value is a term ID.
             if (
                 value_is_numeric(field_value)
-                and csv_field_name not in config["columns_with_term_names"]
+                and csv_field_name not in ctx["config"]["columns_with_term_names"]
             ):
                 field_value = field_value.strip()
                 term_in_vocabs = False
                 for vocab_id in this_fields_vocabularies:
-                    term_vocab = get_term_vocab(config, field_value)
+                    term_vocab = get_term_vocab(ctx["config"], field_value)
                     if term_vocab == vocab_id:
                         term_in_vocabs = True
                         break
@@ -446,9 +445,9 @@ def validate_taxonomy_reference_value_action(
                     raise WorkbenchValidationException(message)
             # Then check values that are URIs.
             elif field_value.startswith("http"):
-                tid_from_uri = get_term_id_from_uri(config, field_value)
+                tid_from_uri = get_term_id_from_uri(ctx, field_value)
                 if value_is_numeric(tid_from_uri):
-                    term_vocab = get_term_vocab(config, tid_from_uri)
+                    term_vocab = get_term_vocab(ctx["config"], tid_from_uri)
                     term_in_vocabs = (
                         term_vocab != False and term_vocab in this_fields_vocabularies
                     )
@@ -471,11 +470,11 @@ def validate_taxonomy_reference_value_action(
             else:
 
                 for vocabulary in this_fields_vocabularies:
-                    tid = find_term_in_vocab(config, vocabulary, field_value)
+                    tid = find_term_in_vocab(ctx, vocabulary, field_value)
                     if not value_is_numeric(tid):
                         # Single taxonomy fields.
                         if len(this_fields_vocabularies) == 1:
-                            if config["allow_adding_terms"] is True:
+                            if ctx["config"]["allow_adding_terms"] is True:
                                 # Warn if namespaced term name is not in specified vocab.
                                 if tid is not False:
                                     continue
@@ -495,7 +494,7 @@ def validate_taxonomy_reference_value_action(
 
                                 if (
                                     this_fields_vocabularies[0]
-                                    in config["protected_vocabularies"]
+                                    in ctx["config"]["protected_vocabularies"]
                                 ):
                                     message += (
                                         'not in the referenced vocabulary ("'
@@ -510,8 +509,8 @@ def validate_taxonomy_reference_value_action(
                                         + this_fields_vocabularies[0]
                                         + '"). That term will be created.'
                                     )
-                                if config["validate_terms_exist"] is True:
-                                    logging.warning(message)
+                                if ctx["config"]["validate_terms_exist"] is True:
+                                    ctx["log"].warning(message)
                             else:
                                 message = (
                                     f'CSV field "{csv_field_name}" in row with ID {str(row_id)} contains a term ("{field_value}")'
@@ -537,11 +536,11 @@ def validate_taxonomy_reference_value_action(
                                 raise WorkbenchValidationException(message)
 
                             tid = find_term_in_vocab(
-                                config, namespace_vocab_id, namespaced_term_name
+                                ctx, namespace_vocab_id, namespaced_term_name
                             )
 
                             # Warn if namespaced term name is not in specified vocab.
-                            if config["allow_adding_terms"] is True:
+                            if ctx["config"]["allow_adding_terms"] is True:
                                 if tid is False and field_value not in new_terms_to_add:
                                     message = (
                                         f'CSV field "{csv_field_name}" in row with ID {str(row_id)} contains a term ("'
@@ -551,7 +550,7 @@ def validate_taxonomy_reference_value_action(
 
                                     if (
                                         namespace_vocab_id
-                                        in config["protected_vocabularies"]
+                                        in ctx["config"]["protected_vocabularies"]
                                     ):
                                         message += (
                                             f'not in the referenced vocabulary ("{namespace_vocab_id}"). The term will not be created since "'
@@ -560,8 +559,8 @@ def validate_taxonomy_reference_value_action(
                                         )
                                     else:
                                         message += f'not in the referenced vocabulary ("{namespace_vocab_id}"). That term will be created.'
-                                    if config["validate_terms_exist"] is True:
-                                        logging.warning(message)
+                                    if ctx["config"]["validate_terms_exist"] is True:
+                                        ctx["log"].warning(message)
                                     new_terms_to_add.append(field_value)
                                     if len(field_value.strip()) > 255:
                                         message = (
@@ -1482,7 +1481,7 @@ def validate_typed_relation_field_values(
 
 
 def validate_taxonomy_reference_value(
-    config: dict,
+    ctx: dict,
     field_definitions: dict,
     csv_field_name: str,
     csv_field_value: str,
@@ -1491,7 +1490,7 @@ def validate_taxonomy_reference_value(
     """Validate that the value(s) in 'csv_field_value' exist in the vocabularies
     referenced by the field 'csv_field_name'.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing configuration and other relevant settings and information.
     :param field_definitions: dict - The dictionary of field definitions.
     :param csv_field_name: str - The name of the CSV field to validate.
     :param csv_field_value: str - The value from the CSV field to validate.
@@ -1500,7 +1499,7 @@ def validate_taxonomy_reference_value(
     """
 
     this_fields_vocabularies = get_field_vocabularies(
-        config, field_definitions, csv_field_name
+        ctx["config"], field_definitions, csv_field_name
     )
 
     # Not an entity reference field on a vocabulary or a typed relation field.
@@ -1516,7 +1515,7 @@ def validate_taxonomy_reference_value(
     new_term_names_in_csv = False
 
     # Allow for multiple values in one field.
-    terms_to_check = csv_field_value.split(config["subdelimiter"])
+    terms_to_check = csv_field_value.split(ctx["config"]["subdelimiter"])
     for field_value in terms_to_check:
         # If this is a multi-taxonomy field, all term names (not IDs or URIs) must be namespaced using the vocab_id:term_name pattern,
         # regardless of whether config['allow_adding_terms'] is True. Also, we need to accommodate terms that are namespaced
@@ -1526,7 +1525,7 @@ def validate_taxonomy_reference_value(
             and value_is_numeric(field_value) is False
             and not field_value.startswith("http")
         ):
-            split_field_values = field_value.split(config["subdelimiter"])
+            split_field_values = field_value.split(ctx["config"]["subdelimiter"])
             for split_field_value in split_field_values:
                 if ":" in field_value:
                     # If the : is present, validate that the namespace is one of the vocabulary IDs referenced by this field.
@@ -1546,8 +1545,8 @@ def validate_taxonomy_reference_value(
                             + this_fields_vocabularies_string
                             + ")."
                         )
-                        logging.error(message)
-                        sys.exit("Error: " + message)
+                        ctx["log"].error(message)
+                        raise WorkbenchValidationException(message)
                 else:
                     message = (
                         'Term names in CSV field "'
@@ -1561,8 +1560,8 @@ def validate_taxonomy_reference_value(
                         + str(row_id)
                         + " does not have one."
                     )
-                    logging.error(message + message_2)
-                    sys.exit("Error: " + message + message_2)
+                    ctx["log"].error(message + message_2)
+                    raise WorkbenchValidationException(message + message_2)
 
                 validate_term_name_length(
                     split_field_value, str(row_id), csv_field_name
@@ -1571,12 +1570,12 @@ def validate_taxonomy_reference_value(
         # Check to see if field_value is a member of the field's vocabularies. First, check whether field_value is a term ID.
         if (
             value_is_numeric(field_value)
-            and csv_field_name not in config["columns_with_term_names"]
+            and csv_field_name not in ctx["config"]["columns_with_term_names"]
         ):
             field_value = field_value.strip()
             term_in_vocabs = False
             for vocab_id in this_fields_vocabularies:
-                term_vocab = get_term_vocab(config, field_value)
+                term_vocab = get_term_vocab(ctx["config"], field_value)
                 if term_vocab == vocab_id:
                     term_in_vocabs = True
             if term_in_vocabs is False:
@@ -1601,14 +1600,14 @@ def validate_taxonomy_reference_value(
                         + this_fields_vocabularies[0]
                         + '").'
                     )
-                logging.error(message + message_2)
-                sys.exit("Error: " + message + message_2)
+                ctx["log"].error(message + message_2)
+                raise WorkbenchValidationException(message + message_2)
         # Then check values that are URIs.
         elif field_value.strip().startswith("http"):
             field_value = field_value.strip()
-            tid_from_uri = get_term_id_from_uri(config, field_value)
+            tid_from_uri = get_term_id_from_uri(ctx, field_value)
             if value_is_numeric(tid_from_uri):
-                term_vocab = get_term_vocab(config, tid_from_uri)
+                term_vocab = get_term_vocab(ctx["config"], tid_from_uri)
                 term_in_vocabs = False
                 for vocab_id in this_fields_vocabularies:
                     if term_vocab == vocab_id:
@@ -1635,8 +1634,8 @@ def validate_taxonomy_reference_value(
                             + this_fields_vocabularies[0]
                             + '").'
                         )
-                    logging.error(message + message_2)
-                    sys.exit("Error: " + message + message_2)
+                    ctx["log"].error(message + message_2)
+                    raise WorkbenchValidationException(message + message_2)
             else:
                 message = (
                     'Term URI "'
@@ -1647,17 +1646,17 @@ def validate_taxonomy_reference_value(
                     + str(row_id)
                     + " does not match any terms."
                 )
-                logging.error(message)
-                sys.exit("Error: " + message)
+                ctx["log"].error(message)
+                raise WorkbenchValidationException(message)
         # Finally, check values that are string term names.
         else:
             new_terms_to_add = []
             for vocabulary in this_fields_vocabularies:
-                tid = find_term_in_vocab(config, vocabulary, field_value)
+                tid = find_term_in_vocab(ctx, vocabulary, field_value)
                 if value_is_numeric(tid) is False:
                     # Single taxonomy fields.
                     if len(this_fields_vocabularies) == 1:
-                        if config["allow_adding_terms"] is True:
+                        if ctx["config"]["allow_adding_terms"] is True:
                             # Warn if namespaced term name is not in specified vocab.
                             if tid is False:
                                 new_term_names_in_csv = True
@@ -1676,7 +1675,7 @@ def validate_taxonomy_reference_value(
 
                                 if (
                                     this_fields_vocabularies[0]
-                                    in config["protected_vocabularies"]
+                                    in ctx["config"]["protected_vocabularies"]
                                 ):
                                     message_2 = (
                                         'not in the referenced vocabulary ("'
@@ -1691,8 +1690,8 @@ def validate_taxonomy_reference_value(
                                         + this_fields_vocabularies[0]
                                         + '"). That term will be created.'
                                     )
-                                if config["validate_terms_exist"] is True:
-                                    logging.warning(message + message_2)
+                                if ctx["config"]["validate_terms_exist"] is True:
+                                    ctx["log"].warning(message + message_2)
                         else:
                             new_term_names_in_csv = True
                             message = (
@@ -1709,13 +1708,13 @@ def validate_taxonomy_reference_value(
                                 + this_fields_vocabularies[0]
                                 + '").'
                             )
-                            logging.error(message + message_2)
-                            sys.exit("Error: " + message + message_2)
+                            ctx["log"].error(message + message_2)
+                            raise WorkbenchValidationException(message + message_2)
 
                 # If this is a multi-taxonomy field, all term names must be namespaced using the vocab_id:term_name pattern,
                 # regardless of whether config['allow_adding_terms'] is True.
                 if len(this_fields_vocabularies) > 1:
-                    split_field_values = field_value.split(config["subdelimiter"])
+                    split_field_values = field_value.split(ctx["config"]["subdelimiter"])
                     for split_field_value in split_field_values:
                         # Check to see if the namespaced vocab is referenced by this field.
                         [namespace_vocab_id, namespaced_term_name] = (
@@ -1736,15 +1735,15 @@ def validate_taxonomy_reference_value(
                                 + namespace_vocab_id
                                 + ")."
                             )
-                            logging.error(message + message_2)
-                            sys.exit("Error: " + message + message_2)
+                            ctx["log"].error(message + message_2)
+                            raise WorkbenchValidationException(message + message_2)
 
                         tid = find_term_in_vocab(
-                            config, namespace_vocab_id, namespaced_term_name
+                            ctx, namespace_vocab_id, namespaced_term_name
                         )
 
                         # Warn if namespaced term name is not in specified vocab.
-                        if config["allow_adding_terms"] is True:
+                        if ctx["config"]["allow_adding_terms"] is True:
                             if (
                                 tid is False
                                 and split_field_value not in new_terms_to_add
@@ -1762,7 +1761,7 @@ def validate_taxonomy_reference_value(
 
                                 if (
                                     namespace_vocab_id
-                                    in config["protected_vocabularies"]
+                                    in ctx["config"]["protected_vocabularies"]
                                 ):
                                     message_2 = (
                                         'not in the referenced vocabulary ("'
@@ -1777,8 +1776,8 @@ def validate_taxonomy_reference_value(
                                         + namespace_vocab_id
                                         + '"). That term will be created.'
                                     )
-                                if config["validate_terms_exist"] is True:
-                                    logging.warning(message + message_2)
+                                if ctx["config"]["validate_terms_exist"] is True:
+                                    ctx["log"].warning(message + message_2)
                                 new_terms_to_add.append(split_field_value)
 
                                 validate_term_name_length(
@@ -1803,8 +1802,8 @@ def validate_taxonomy_reference_value(
                                     + namespace_vocab_id
                                     + '").'
                                 )
-                                logging.warning(message + message_2)
-                                sys.exit("Error: " + message + message_2)
+                                ctx["log"].warning(message + message_2)
+                                raise WorkbenchValidationException(message + message_2)
 
     return new_term_names_in_csv
 
@@ -1851,9 +1850,7 @@ def validate_numeric_fields(
                     )
                     for field_value in delimited_field_values:
                         if len(field_value.strip()):
-                            if not value_is_numeric(
-                                field_value.strip(), allow_decimals=True
-                            ):
+                            if not value_is_numeric(field_value.strip()):
                                 message = (
                                     'Value in field "'
                                     + field_name
@@ -2165,13 +2162,13 @@ def validate_entity_reference_view_endpoints(ctx: dict, csv_column_headers: list
 
 
 def validate_media_use_tid(
-    config: dict,
+    ctx: dict,
     media_use_tid_value_from_csv: Union[int, str] = None,
     csv_row_id: Union[int, str] = None,
 ) -> None:
     """Validate whether the term ID, term name, or terms URI provided in the
     config value for media_use_tid is in the Islandora Media Use vocabulary.
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The configuration settings and other relevant contextual data and logging.
     :param media_use_tid_value_from_csv: int or str - The term ID, term name, or term URI to validate.
     :param csv_row_id: int or str - The CSV row ID, if applicable.
 
@@ -2185,15 +2182,13 @@ def validate_media_use_tid(
         media_use_tid_value = media_use_tid_value_from_csv
         message_wording = ' in the CSV "media_use_tid" column '
     else:
-        media_use_tid_value = config["media_use_tid"]
+        media_use_tid_value = ctx["config"]["media_use_tid"]
         message_wording = ' in configuration option "media_use_tid" '
 
-    media_use_terms = str(media_use_tid_value).split(config["subdelimiter"])
+    media_use_terms = str(media_use_tid_value).split(ctx["config"]["subdelimiter"])
     for media_use_term in media_use_terms:
-        if value_is_numeric(
-            media_use_term
-        ) is not True and media_use_term.strip().startswith("http"):
-            media_use_tid = get_term_id_from_uri(config, media_use_term.strip())
+        if value_is_numeric(media_use_term) is not True and media_use_term.strip().startswith("http"):
+            media_use_tid = get_term_id_from_uri(ctx, media_use_term.strip())
             row_id_msg = (
                 f" {message_wording}"
                 if csv_row_id is None
@@ -2201,7 +2196,7 @@ def validate_media_use_tid(
             )
             if media_use_tid is False:
                 message = f'URI "{media_use_term}" provided{row_id_msg} does not match any taxonomy terms.'
-                logging.error(message)
+                ctx["log"].error(message)
                 raise WorkbenchValidationException(message)
             elif media_use_term.strip() != "http://pcdm.org/use#OriginalFile":
                 message = (
@@ -2209,11 +2204,10 @@ def validate_media_use_tid(
                     + "will assign an Islandora Media Use term that might conflict with derivative media. "
                     + "You should temporarily disable the Context or Action that generates those derivatives."
                 )
-                print(message)
-                logging.warning(message)
+                ctx["log"].warning(message)
         elif not value_is_numeric(media_use_term):
             media_use_tid = find_term_in_vocab(
-                config, "islandora_media_use", media_use_term.strip()
+                ctx, "islandora_media_use", media_use_term.strip()
             )
             if media_use_tid is False:
                 row_id_msg = (
@@ -2226,19 +2220,19 @@ def validate_media_use_tid(
                     + media_use_term.strip()
                     + f'" used in the "media_use_tid"{row_id_msg} does not match any taxonomy terms.'
                 )
-                logging.warning(message)
+                ctx["log"].warning(message)
                 raise WorkbenchValidationException(message)
 
         else:
             # Confirm the tid exists and is in the islandora_media_use vocabulary
             term_endpoint = (
-                config["host"]
+                ctx["config"]["host"]
                 + "/taxonomy/term/"
                 + str(media_use_term.strip())
                 + "?_format=json"
             )
             headers = {"Accept": "application/json"}
-            response = issue_request(config, "GET", term_endpoint, headers)
+            response = issue_request(ctx, "GET", term_endpoint, headers)
             if response.status_code == 404:
                 row_id_msg = (
                     " configuration option"
@@ -2246,7 +2240,7 @@ def validate_media_use_tid(
                     else f" field in CSV row {str(csv_row_id)}"
                 )
                 message = f'Warning: Term ID "{media_use_term}" used in the "media_use_tid"{row_id_msg} is not a term ID (term doesn\'t exist).'
-                logging.error(message)
+                ctx["log"].error(message)
                 raise WorkbenchValidationException(message)
             elif response.status_code == 200:
                 response_body = response.json()
@@ -2258,7 +2252,7 @@ def validate_media_use_tid(
                 if "vid" in response_body:
                     if response_body["vid"][0]["target_id"] != "islandora_media_use":
                         message = f'Term ID "{str(media_use_term)}" used in the "media_use_tid"{row_id_msg} is not in the Islandora Media Use vocabulary.'
-                        logging.error(message)
+                        ctx["log"].error(message)
                         raise WorkbenchValidationException(message)
                 elif "field_external_uri" in response_body:
                     if (
@@ -2270,27 +2264,26 @@ def validate_media_use_tid(
                             + "will assign an Islandora Media Use term that might conflict with derivative media. "
                             + " You should temporarily disable the Context or Action that generates those derivatives."
                         )
-                        print(message)
-                        logging.warning(message)
+                        ctx["log"].warning(message)
 
 
-def validate_media_use_tids_in_csv_action(config: dict, row: dict) -> None:
+def validate_media_use_tids_in_csv_action(ctx: dict, row: dict) -> None:
     """Validate 'media_use_tid' values in a single CSV row.
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary.
     :param row: dict - The CSV row.
 
     :raise WorkbenchValidationException: If the term ID, term name, or term URI is not found in the Islandora Media Use vocabulary.
     """
-    if config["task"] == "add_media":
+    if ctx["config"]["task"] == "add_media":
         csv_id_field = "node_id"
     else:
-        csv_id_field = config["id_field"]
+        csv_id_field = ctx["config"]["id_field"]
 
     if "media_use_tid" in row:
-        delimited_field_values = row["media_use_tid"].split(config["subdelimiter"])
+        delimited_field_values = row["media_use_tid"].split(ctx["config"]["subdelimiter"])
         for field_value in delimited_field_values:
             if len(field_value.strip()) > 0:
-                validate_media_use_tid(config, field_value, row[csv_id_field])
+                validate_media_use_tid(ctx, field_value, row[csv_id_field])
 
 
 def validate_media_use_tid_in_additional_files_setting(

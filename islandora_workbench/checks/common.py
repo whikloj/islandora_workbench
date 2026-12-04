@@ -5,10 +5,8 @@ import subprocess
 from islandora_workbench.checks.csv_checks import csv_checks
 from islandora_workbench.checks.validation import validate_input_dir
 from islandora_workbench.exceptions import WorkbenchValidationException
-from workbench_utils import ping_remote_file
 from islandora_workbench.checks.internal import check_for_workbench_updates
-from islandora_workbench.utils import get_file_hash_from_local
-from islandora_workbench.drupal import ping_islandora
+from islandora_workbench.utils import get_file_hash_from_local, ping_remote_file
 
 
 def input_data_zip_archives_checks(ctx: dict):

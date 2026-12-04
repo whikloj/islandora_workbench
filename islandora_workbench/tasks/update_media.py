@@ -1,19 +1,19 @@
 from typing import Union
 
-from islandora_workbench.checks.validation import validate_media_use_tids_in_csv_action, validate_media_track_value
-from islandora_workbench.drupal.client import ping_media, create_file, get_term_id_from_uri, ping_term, \
-    is_revisions_enabled
-from islandora_workbench.drupal.fields import get_field_definitions, WorkbenchFieldFactory
-from islandora_workbench.drupal.file import delete_file
+from islandora_workbench.checks.validation import validate_media_track_value
+from islandora_workbench.drupal.client import ping_media, is_revisions_enabled
+from islandora_workbench.drupal.field_definitions import get_field_definitions
+from islandora_workbench.drupal.utils import get_term_id_from_uri, set_media_type
+from islandora_workbench.drupal.fields import WorkbenchFieldFactory, ping_term
+from islandora_workbench.drupal.file import delete_file, create_file
 from islandora_workbench.drupal.media import get_media, find_file_id_in_media, delete_media_file, patch_media, \
     get_media_field_values
 from islandora_workbench.exceptions import WorkbenchValidationException
-from islandora_workbench.tasks import Task, register_task
+from islandora_workbench.tasks import Task
 from islandora_workbench.tasks.base import validate_media_type_and_extensions
 from islandora_workbench.utils import check_file_exists, value_is_numeric
 
 
-@register_task("update_media")
 class UpdateMediaTask(Task):
 
     name = "update_media"
@@ -22,10 +22,12 @@ class UpdateMediaTask(Task):
 
     def __init__(self, ctx: dict):
         super().__init__(ctx)
-        self.field_configs["entity_field_definitions"] =  get_field_definitions(self.ctx["config"], "media", self.ctx["config"]["media_type"])
-        self.field_configs["additional_files"] = self.ctx["config"].get("additional_files", {})
         self.id_field = self.ctx["config"].get("id_field", "media_id")
         self.check_log_message = f"Starting {self.ctx['config']['task']} task ({self.ctx['config']['update_mode']}) using config file: {self.ctx['config']['config_file_path']}"
+        self.field_configs["entity_field_definitions"] = get_field_definitions(
+            self.ctx["config"], "media", self.ctx["config"]["media_type"]
+            )
+        self.field_configs["additional_files"] = self.ctx["config"].get("additional_files", {})
 
     def general_checks(self):
         if self.ctx["config"]["nodes_only"] is False and self.ctx["config"]["keep_filename_parent_directory"] is False:
@@ -67,7 +69,8 @@ class UpdateMediaTask(Task):
                         if not self.ctx["config"]["perform_soft_checks"]:
                             row_level_errors.append(message)
 
-                validate_media_type_and_extensions(self.ctx, self.id_field, row, "file")
+                media_type = set_media_type(self.ctx, row["file"].strip(), row)
+                validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, self.field_configs["entity_field_definitions"])
 
 
     def prepare_run(self):

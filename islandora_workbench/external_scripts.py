@@ -4,7 +4,7 @@ from typing import Union
 
 from islandora_workbench.drupal.client import get_mid_from_media_url_alias, get_tid_from_term_url_alias
 from islandora_workbench.drupal.node import get_nid_from_url_alias
-from islandora_workbench.utils import value_is_numeric
+from islandora_workbench.utils import value_is_numeric, execute_subprocess_script
 
 
 def run_bootstrap_scripts(ctx: dict):
@@ -44,13 +44,13 @@ def execute_bootstrap_script(
 
 
 def execute_script_to_run(
-    config: dict, path_to_script: str, entity_type: str, entity_id: str
+    ctx: dict, path_to_script: str, entity_type: str, entity_id: str
 ) -> Union[tuple, None]:
     """Executes a entity-level script and returns its output and exit status code.
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The configuration settings and other relevant information.
     path_to_script : string
         The absolute path to the Workbench config file.
     entity_type: str
@@ -67,19 +67,19 @@ def execute_script_to_run(
     """
     if value_is_numeric(entity_id) is False:
         if entity_type == "node":
-            entity_id = get_nid_from_url_alias(config, entity_id)
+            entity_id = get_nid_from_url_alias(ctx, entity_id)
         if entity_type == "media":
-            entity_id = get_mid_from_media_url_alias(config, entity_id)
+            entity_id = get_mid_from_media_url_alias(ctx, entity_id)
         if entity_type == "term":
-            entity_id = get_tid_from_term_url_alias(config, entity_id)
+            entity_id = get_tid_from_term_url_alias(ctx, entity_id)
 
     try:
-        result, stderrdata = execute_subprocess_script(config, path_to_script, config_file_path=config["config_file_path"], entity_id=entity_id)
+        result, stderrdata = execute_subprocess_script(ctx["config"], path_to_script, config_file_path=ctx["config"]["config_file_path"], entity_id=entity_id)
 
-        return result, cmd.returncode
+        return result, stderrdata.returncode
     except Exception as e:
         message = f'Could not execute script "{path_to_script}": {e}'
-        logging.error(message)
+        ctx["log"].error(message)
         return None
 
 
@@ -123,4 +123,4 @@ def execute_shutdown_script(
 
     if config["show_shutdown_script_output"] is True:
         print(result)
-    return result, cmd.returncode
+    return result, stderrdata

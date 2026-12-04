@@ -19,9 +19,9 @@ class RollbackMgr:
         """
         self.config = ctx["config"]
         self.rollback_csv_filepath = get_rollback_csv_filepath(ctx)
-        self.rollback_config_filepath = get_rollback_config_filepath(self.config)
-        write_rollback_config(ctx, self.rollback_csv_filepath)
-        prep_rollback_csv(self.config, self.rollback_csv_filepath)
+        self.rollback_config_filepath = get_rollback_config_filepath(ctx)
+        write_rollback_config(ctx, self.rollback_csv_filepath, self.rollback_config_filepath)
+        prep_rollback_csv(ctx, self.rollback_csv_filepath)
         ctx["log"].info(f"Writing rollback CSV to {self.rollback_csv_filepath}.")
 
     def write_rollback_node_id(self, node_id: str, csv_id: str, node_title: str, node_file_path: str, member_of: str):
@@ -100,20 +100,21 @@ def get_rollback_basename(ctx: dict, rollback_template_property: str) -> str:
 
     return filename_basename
 
-def get_rollback_filename(ctx: dict, basename: str, file_path_config_property: str) -> str:
+def get_rollback_filename(ctx: dict, basename: str, file_path_config_property: str, file_extension: str) -> str:
     """Get the rollback filename based on config settings.
     Parameters
     :param ctx: dict - The dictionary of configuration settings and logging.
     :param basename: str - The base name of the rollback file.
     :param file_path_config_property: str - The name of the config property to use for the rollback file path.
+    :param file_extension: str - The file extension for the rollback file.
     :return: str - The rollback filename.
     """
     config = ctx["config"]
     filepath_now_string = ""
     if config["timestamp_rollback"] or (config["recovery_mode_starting_from_node_id"] is not False and value_is_numeric(
-        config["recovery_mode_starting_from_node_id"]
-        )):
-        filepath_now_string = datetime.fromtimestamp(ctx["EXECUTION_START_TIME"]).strftime(ROLLBACK_FMT_STRING)
+            config["recovery_mode_starting_from_node_id"]
+            )):
+        filepath_now_string = ctx["EXECUTION_START_TIME"].strftime(ROLLBACK_FMT_STRING)
 
     # If we get a specific path, use that.
     if file_path_config_property in config and len(config[file_path_config_property]) > 0:
@@ -146,11 +147,11 @@ def get_rollback_filename(ctx: dict, basename: str, file_path_config_property: s
             ):
         basename = f"{basename}.{filepath_now_string}.recovery_mode"
 
-    rollback_dir = sys.path[0] if file_path_config_property not in config else config["rollback_dir"] or config["input_dir"]
+    rollback_dir = config["rollback_dir"] or config["input_dir"]
 
     return os.path.abspath(
         os.path.join(
-            rollback_dir, f"{basename}.csv"
+            rollback_dir, f"{basename}.{file_extension}"
         )
     )
 
@@ -161,7 +162,7 @@ def get_rollback_csv_filepath(ctx: dict) -> str:
     :return: str - The absolute path to the rollback CSV file.
     """
     rollback_csv_filename_basename = get_rollback_basename(ctx, "rollback_csv_filename_template")
-    return get_rollback_filename(ctx, rollback_csv_filename_basename, "rollback_csv_file_path")
+    return get_rollback_filename(ctx, rollback_csv_filename_basename, "rollback_csv_file_path", "csv")
 
 def get_rollback_config_filepath(ctx: dict) -> str:
     """Get the path to the rollback configuration file based on config settings.
@@ -170,21 +171,23 @@ def get_rollback_config_filepath(ctx: dict) -> str:
     :return: str - The absolute path to the rollback configuration file.
     """
     filename_basename = get_rollback_basename(ctx, "rollback_config_filename_template")
-    return get_rollback_filename(ctx, filename_basename, "rollback_config_file_path")
+    return get_rollback_filename(ctx, filename_basename, "rollback_config_file_path", "yml")
 
-def write_rollback_config(ctx: dict, path_to_rollback_csv_file: str):
+def write_rollback_config(ctx: dict, path_to_rollback_csv_file: str, path_to_rollback_config_file: str = None):
     """Writes a rollback configuration file to disk.
     Parameters
     :param ctx: dict - The configuration settings and logging context.
     :param path_to_rollback_csv_file: str - The path to the rollback CSV file.
+    :param path_to_rollback_config_file: str - The path to the rollback configuration file. If None, the default
+        rollback configuration file path will be used.
     """
     config = ctx["config"]
-    rollback_config_filename = get_rollback_config_filepath(config)
+    if path_to_rollback_config_file is None:
+        rollback_config_filename = get_rollback_config_filepath(ctx)
+    else:
+        rollback_config_filename = path_to_rollback_config_file
 
     ctx["log"].info(f"Writing rollback configuration file to {rollback_config_filename}.")
-    rollback_config_file = open(rollback_config_filename, "w")
-    rollback_comments = get_rollback_config_comments(config)
-    rollback_config_file.write(rollback_comments)
 
     if config["include_password_in_rollback_config_file"] is True:
         password = config["password"]
@@ -207,7 +210,11 @@ def write_rollback_config(ctx: dict, path_to_rollback_csv_file: str):
         output_config["password"] = password
 
     with open(rollback_config_filename, "w") as rollback_config_file_fp:
-        yaml.dump(output_config, rollback_config_file_fp)
+        rollback_comments = get_rollback_config_comments(ctx)
+        rollback_config_file_fp.write(rollback_comments)
+        yaml_obj = yaml.YAML()  # dump at root has been deprecated so we need to instantiate
+        yaml_obj.dump(output_config, rollback_config_file_fp)
+
 
 
 def prep_rollback_csv(ctx: dict, path_to_rollback_csv_file: str):
@@ -220,6 +227,15 @@ def prep_rollback_csv(ctx: dict, path_to_rollback_csv_file: str):
     try:
         if os.path.exists(path_to_rollback_csv_file):
             os.remove(path_to_rollback_csv_file)
+        parent = os.path.dirname(path_to_rollback_csv_file)
+        if not os.path.exists(parent):
+            # Create the directory if it doesn't exist
+            parent = os.path.dirname(path_to_rollback_csv_file)
+            os.makedirs(parent)
+        if not os.path.isdir(parent):
+            message = f"Rollback CSV directory {parent} is not a directory."
+            ctx["log"].error(message)
+            raise WorkbenchException(message)
         with open(path_to_rollback_csv_file, "a+") as rollback_csv_file_fp:
             if config["rollback_file_include_node_info"] is False:
                 rollback_csv_file_fp.write("node_id\n")
@@ -227,7 +243,7 @@ def prep_rollback_csv(ctx: dict, path_to_rollback_csv_file: str):
                 rollback_csv_file_fp.write(
                     f"node_id,{config['id_field']},title,field_member_of,file\n"
                 )
-            rollback_csv_comments = get_rollback_config_comments(config)
+            rollback_csv_comments = get_rollback_config_comments(ctx)
             rollback_csv_file_fp.write(rollback_csv_comments)
     except (PermissionError, OSError) as e:
         message = f"Workbench was unable save rollback CSV to {path_to_rollback_csv_file}. {str(e)}"
@@ -235,17 +251,18 @@ def prep_rollback_csv(ctx: dict, path_to_rollback_csv_file: str):
         raise WorkbenchException(message)
 
 
-def get_rollback_config_comments(config: dict) -> str:
+def get_rollback_config_comments(ctx: dict) -> str:
     """Generates comments to add to the top of the rollback configuration file.
     Parameters
     :param config: dict - The configuration settings as defined by WorkbenchConfig.get_config().
     :return: str - The comments to add to the top of the rollback configuration file.
     """
     comments = list()
+    config = ctx["config"]
     task = config["task"]
     config_file = config["config_file"]
     input_csv = config["input_csv"]
-    time_string = EXECUTION_START_TIME.strftime("%Y:%m:%d %H:%M:%S")
+    time_string = ctx["EXECUTION_START_TIME"].strftime("%Y:%m:%d %H:%M:%S")
 
     comments.append(f'# Generated by a "{task}" task started {time_string} using')
     comments.append(f'config file "{config_file}" and input CSV "{input_csv}".')

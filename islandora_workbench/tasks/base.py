@@ -9,17 +9,17 @@ import requests_cache
 from islandora_workbench.checks.common import common_checks_before_task, common_checks_after_task
 from islandora_workbench.checks.csv_checks import check_row_field_count, ParentPrecedesChildCheck
 from islandora_workbench.data_io.csv.csv_reader import CsvReader
-from islandora_workbench.drupal.client import ping_islandora, ping_media_bundle
+from islandora_workbench.drupal.client import ping_islandora, ping_media_bundle, check_drupal_core_version
 from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchException
 from islandora_workbench.external_scripts import execute_shutdown_script
 from islandora_workbench.utils import get_file_hash_from_local, check_for_required_config_keys, prompt_user, \
-    check_drupal_core_version, download_remote_archive_file, unzip_archive, get_remote_file_extension
+    download_remote_archive_file, unzip_archive, get_remote_file_extension, \
+    get_registered_media_extensions
 from islandora_workbench.internal import create_temp_dir, check_integration_module_version
-from workbench_checks import _generate_geolocation_field_list, _generate_link_field_list, \
-    _generate_authority_link_field_list, _generate_edtf_field_list, _generate_taxonomy_term_reference_field_list, \
-    _generate_typed_relation_field_list, _generate_cardinality_field_list, _generate_max_length_field_list, \
-    _generate_text_with_allowed_field_list, _generate_numeric_field_list, _generate_media_field_list
-from workbench_utils import set_media_type, get_registered_media_extensions
+from islandora_workbench.internal.field_list_generators import generate_geolocation_field_list, generate_link_field_list, \
+    generate_authority_link_field_list, generate_edtf_field_list, generate_taxonomy_term_reference_field_list, \
+    generate_typed_relation_field_list, generate_cardinality_field_list, generate_max_length_field_list, \
+    generate_text_with_allowed_field_list, generate_numeric_field_list, generate_media_field_list
 
 
 class Task(ABC):
@@ -59,6 +59,8 @@ class Task(ABC):
     is_check_mode: bool = False
     # Check log message, defaults "Starting configuration check for <task> task using config file: <config_file_path>"
     check_log_message: str = ""
+    # CSV field that contains a reference to the "parent" entity. Defaults to parent_id, but can be overridden in subclasses.
+    parent_id_field: str = "parent_id"
     # Field configurations
     field_configs: dict
     # Various field types to make validation of these fields that exist easier, see generate_field_lists()
@@ -103,17 +105,17 @@ class Task(ABC):
 
     def generate_field_lists(self, csv_columns: list):
         """Generate the lists of the various types of fields that exist in the CSV."""
-        self.field_types["geolocation"] = _generate_geolocation_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["link"] = _generate_link_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["authority_link"] = _generate_authority_link_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["edtf"] = _generate_edtf_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["taxonomy_term_reference"] = _generate_taxonomy_term_reference_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["typed_relation"] = _generate_typed_relation_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["cardinality"] = _generate_cardinality_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["allowed_values"] = _generate_text_with_allowed_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["max_length"] = _generate_max_length_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["numeric_fields"] = _generate_numeric_field_list(self.field_configs["entity_field_definitions"], csv_columns)
-        self.field_types["media_fields"] = _generate_media_field_list(self.ctx["config"], csv_columns)
+        self.field_types["geolocation"] = generate_geolocation_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["link"] = generate_link_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["authority_link"] = generate_authority_link_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["edtf"] = generate_edtf_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["taxonomy_term_reference"] = generate_taxonomy_term_reference_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["typed_relation"] = generate_typed_relation_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["cardinality"] = generate_cardinality_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["allowed_values"] = generate_text_with_allowed_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["max_length"] = generate_max_length_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["numeric_fields"] = generate_numeric_field_list(self.field_configs["entity_field_definitions"], csv_columns)
+        self.field_types["media_fields"] = generate_media_field_list(self.ctx["config"], csv_columns)
 
 
     def validate_required_fields(self):
@@ -169,7 +171,7 @@ class Task(ABC):
         if self.is_use_csv:
             self.validate_required_fields()
 
-        parent_id_checker = ParentPrecedesChildCheck(self.ctx["config"]["id_field"])
+        parent_id_checker = ParentPrecedesChildCheck(self.ctx["config"]["id_field"], parent_field=self.parent_id_field)
         row_counter = 0
         for row in self.rows():
             row_counter += 1
@@ -337,23 +339,20 @@ class Task(ABC):
         pass
 
 
-def validate_media_type_and_extensions(ctx, id_field, row: dict, field_name: str):
+def validate_media_type_and_extensions(ctx, file_path: str, media_type: str, media_field_definitions: dict):
     """Validate that the media type exists in Drupal and that the file extension is allowed for that media type.
     :param ctx: The context dictionary containing configuration and logging information.
     :param id_field: The name of the CSV field containing the ID.
     :param row: The CSV row being checked.
     :param field_name: The name of the CSV field containing the file path.
+    :param media_field_definitions: The media field definitions for the media type.
     :raises WorkbenchValidationException: If the media type does not exist in Drupal or if the file extension is not allowed for that media type.
     """
-    file_path = row[field_name].strip()
-    media_type = set_media_type(
-        ctx["config"], file_path, field_name, row
-    )
     media_bundle_response_code = ping_media_bundle(
         ctx["config"], media_type
     )
     if media_bundle_response_code == 404:
-        message = f'File "{file_path}" identified in CSV row {row[id_field]} will create a media of type ({media_type}), but that media type is not configured in the destination Drupal. Please make sure your media type configuration matches your Drupal configuration.'
+        message = f'File "{file_path}" will create a media of type ({media_type}), but that media type is not configured in the destination Drupal. Please make sure your media type configuration matches your Drupal configuration.'
         ctx["log"].error(message)
         raise WorkbenchValidationException(message)
 
@@ -370,12 +369,12 @@ def validate_media_type_and_extensions(ctx, id_field, row: dict, field_name: str
 
     media_type_file_field = ctx["config"]["media_type_file_fields"][media_type]
     registered_extensions = get_registered_media_extensions(
-        ctx["config"], media_type, media_type_file_field
+        ctx["config"], media_type, media_field_definitions, media_type_file_field
     )
     if media_type_file_field in registered_extensions and extension not in registered_extensions[
         media_type_file_field]:
         message = (
-            f'File "{file_path}" in CSV row "{row[id_field]}" has an extension ({extension}) that is not allowed in the "{media_type_file_field}" field of the "{media_type}" media type.')
+            f'File "{file_path}" has an extension ({extension}) that is not allowed in the "{media_type_file_field}" field of the "{media_type}" media type.')
         ctx["log"].error(message)
         if not ctx["config"]["perform_soft_checks"]:
             raise WorkbenchValidationException(message)

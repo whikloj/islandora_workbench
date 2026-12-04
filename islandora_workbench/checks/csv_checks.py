@@ -2,7 +2,6 @@ import os
 
 from islandora_workbench.data_io.csv.csv_reader import CsvReader
 from islandora_workbench.exceptions import WorkbenchValidationException
-from workbench_utils import get_csv_id_to_node_id_map_allowed_hosts_sql, sqlite_manager
 
 
 def validate_field_names(ctx: dict, csv_inner: CsvReader) -> None:
@@ -129,14 +128,15 @@ def check_row_field_count(ctx: dict, row: dict, row_number: int) -> None:
 class ParentPrecedesChildCheck:
     """Class to check that lines that define a parent IDs in a CSV file precede their child ID lines."""
 
-    def __init__(self, id_field):
+    def __init__(self, id_field, parent_field: str = "parent_id"):
         self.id_field = id_field  # The name of the field in the CSV that contains the unique identifier for each row.
+        self.parent_field = parent_field  # The name of the field in the CSV that contains the parent ID for each row.
         self.seen = {}          # dict of id -> row number of first occurrence
         self.pending = []       # list of tuples (row_number, row_id, parent_id)
 
     def visit(self, n: int, row: dict):
         row_id = row[self.id_field].strip()
-        parent = row.get("parent_id", "").strip()
+        parent = row.get(self.parent_field, "").strip()
         if parent and parent not in self.seen:
             self.pending.append((n, row_id, parent))
         self.seen.setdefault(row_id, n)

@@ -2,16 +2,17 @@ from pathlib import Path
 from typing import Union
 
 from islandora_workbench.checks import validation
-from islandora_workbench.drupal.client import ping_node
+from islandora_workbench.drupal.client import ping_media_bundle
+from islandora_workbench.drupal.field_definitions import get_field_definitions
 from islandora_workbench.drupal.media import create_media
-from islandora_workbench.drupal.node import get_nid_from_url_alias
+from islandora_workbench.drupal.node import get_nid_from_url_alias, ping_node
+from islandora_workbench.drupal.utils import set_media_type
 from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchValidationWarning, WorkbenchException
-from islandora_workbench.tasks import Task, register_task
+from islandora_workbench.tasks import Task
 from islandora_workbench.tasks.base import validate_media_type_and_extensions
 from islandora_workbench.utils import get_file_hash_from_local, check_file_exists, value_is_numeric
 
 
-@register_task("add_media")
 class AddMediaTask(Task):
 
     name = "add_media"
@@ -27,6 +28,7 @@ class AddMediaTask(Task):
             )
             self.required_fields = tuple("node_id")
         self.field_configs["additional_files"] = self.ctx["config"].get("additional_files", {})
+        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "media", self.ctx["config"]["media_type"])
 
     def general_checks(self):
         csv_column_headers = self.ctx["csv"].field_names
@@ -44,7 +46,7 @@ class AddMediaTask(Task):
                 self.ctx["log"].error(message)
                 raise WorkbenchValidationException(message)
 
-        validation.validate_media_use_tid(self.ctx["config"])
+        validation.validate_media_use_tid(self.ctx)
 
         self.testing_flags["rows_with_missing_files"] = False
         self.testing_flags["missing_additional_files"] = False
@@ -72,7 +74,7 @@ class AddMediaTask(Task):
             for field_value in delimited_field_values:
                 if len(field_value.strip()) > 0:
                     validation.validate_media_use_tid(
-                        self.ctx["config"], field_value, row[self.id_field]
+                        self.ctx, field_value, row[self.id_field]
                     )
 
         if not self.ctx["config"]["allow_missing_files"] and "file" in row:
@@ -133,7 +135,8 @@ class AddMediaTask(Task):
 
             # Verify that all media bundles/types exist.
             if "file" in row and len(row["file"]) != 0:
-                validate_media_type_and_extensions(self.ctx, self.id_field, row, "file")
+                media_type = set_media_type(self.ctx["config"], row["file"], "file", row)
+                validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, self.field_configs["entity_field_definitions"])
 
             if "additional_files" in self.config_keys and len(self.ctx["config"]["additional_files"]) > 0:
                 # Check existence of files named in columns identified as 'additional_files' columns.
@@ -165,7 +168,8 @@ class AddMediaTask(Task):
 
                     # Now validate the media type and bundles for each additional file fields.
                     if len(row[additional_file_field].strip()) > 0:
-                        validate_media_type_and_extensions(self.ctx, self.id_field, row, additional_file_field)
+                        media_type = set_media_type(self.ctx["config"], row[additional_file_field], additional_file_field, row)
+                        validate_media_type_and_extensions(self.ctx, row[additional_file_field].strip(), media_type, self.field_configs["entity_field_definitions"])
 
     def finish_check(self):
         if self.testing_flags["rows_with_missing_files"]:
@@ -192,8 +196,8 @@ class AddMediaTask(Task):
 
     def process_row(self, row: Union[dict, str], row_number: int):
         if not value_is_numeric(row["node_id"]):
-            row["node_id"] = get_nid_from_url_alias(self.ctx["config"], row["node_id"])
-        if not ping_node(self.ctx["config"], row["node_id"]):
+            row["node_id"] = get_nid_from_url_alias(self.ctx, row["node_id"])
+        if not ping_node(self.ctx, row["node_id"]):
             self.ctx["log"].error(f"Node {row['node_id']} not found or not accessible, skipping adding media.")
             return
 
@@ -215,7 +219,7 @@ class AddMediaTask(Task):
                     raise WorkbenchException(message)
             else:
                 media_response_status_code = create_media(
-                    self.ctx["config"],
+                    self.ctx,
                     row["file"],
                     "file",
                     row["node_id"],

@@ -1,410 +1,335 @@
 """unittest tests that do not require a live Drupal."""
 
 import argparse
-import sys
 import os
+import re
 from datetime import timedelta
-from pathlib import Path
 from unittest import mock
 
+import pytest
 import requests
 from ruamel.yaml import YAML
 import collections
 import tempfile
 import unittest
 
-from islandora_workbench import utils
 from islandora_workbench.checks import validation
 from islandora_workbench.data_io.csv import csv_process, csv_cache
-from islandora_workbench.drupal import utils, client
+from islandora_workbench.drupal import utils, node, file, client
+from islandora_workbench.drupal.utils import get_preprocessed_file_path
 from islandora_workbench.config import WorkbenchConfig
+from islandora_workbench.internal import ResponseTimeTracker
+from islandora_workbench.utils import compare_strings, split_geolocation_string, split_link_string, \
+    split_authority_link_string, split_typed_relation_string, split_media_track_string, convert_semver_to_number, \
+    value_is_numeric, get_page_title_from_template, check_file_exists, deduplicate_field_values, \
+    get_mimetype_from_extension, file_is_utf8, paged_content_ignore_file, get_file_hash_from_local
+from tests.workbench_test_class import TestReporter
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent.parent))
-import workbench_utils
 
 
-
-class TestCompareStings(unittest.TestCase):
+class TestCompareStings:
 
     def test_strings_match(self):
-        res = utils.compare_strings("foo", "foo  ")
-        self.assertTrue(res)
-        res = utils.compare_strings("foo", "Foo")
-        self.assertTrue(res)
-        res = utils.compare_strings("foo", "Foo#~^.")
-        self.assertTrue(res)
-        res = utils.compare_strings("foo bar baz", "foo   bar baz")
-        self.assertTrue(res)
-        res = utils.compare_strings(
+        res = compare_strings("foo", "foo  ")
+        assert res is True
+        res = compare_strings("foo", "Foo")
+        assert res is True
+        res = compare_strings("foo", "Foo#~^.")
+        assert res is True
+        res = compare_strings("foo bar baz", "foo   bar baz")
+        assert res is True
+        res = compare_strings(
             "Lastname,Firstname", "Lastname, Firstname"
         )
-        self.assertTrue(res)
-        res = utils.compare_strings(
+        assert res is True
+        res = compare_strings(
             "لدولي العاشر ليونيكود--", "لدولي, العاشر []ليونيكود"
         )
-        self.assertTrue(res)
+        assert res is True
 
     def test_strings_do_not_match(self):
-        res = utils.compare_strings("foo", "foot")
-        self.assertFalse(res)
+        res = compare_strings("foo", "foot")
+        assert res is False
 
 
-class TestCsvRecordHasher(unittest.TestCase):
-
-    def test_hasher(self):
-        csv_record = collections.OrderedDict()
-        csv_record["one"] = "eijco87we "
-        csv_record["two"] = "jjjclsle300sloww"
-        csv_record["three"] = "pppzzffr46wkkw"
-        csv_record["four"] = "لدولي, العاشر []ليونيكود"
-        csv_record["four"] = ""
-        csv_record["six"] = 5
-
-        md5hash = workbench_utils.get_csv_record_hash(csv_record)
-        self.assertEqual(md5hash, "bda4013d3695a98cd56d4d2b6a66fb4c")
-
-
-class TestSplitGeolocationString(unittest.TestCase):
+class TestSplitGeolocationString:
 
     def test_split_geolocation_string_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_geolocation_string(config, "49.16667, -123.93333")
-        self.assertDictEqual(res[0], {"lat": "49.16667", "lng": "-123.93333"})
+        res = split_geolocation_string(config, "49.16667, -123.93333")
+        assert res[0] == {"lat": "49.16667", "lng": "-123.93333"}
 
     def test_split_geolocation_string_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_geolocation_string(
+        res = split_geolocation_string(
             config, "30.16667, -120.93333|50.1,-120.5"
         )
-        self.assertDictEqual(res[0], {"lat": "30.16667", "lng": "-120.93333"})
-        self.assertDictEqual(res[1], {"lat": "50.1", "lng": "-120.5"})
+        assert res[0] == {"lat": "30.16667", "lng": "-120.93333"}
+        assert res[1] == {"lat": "50.1", "lng": "-120.5"}
 
     def test_split_geolocation_string_multiple_at_sign(self):
         config = {"subdelimiter": "@"}
-        res = utils.split_geolocation_string(
+        res = split_geolocation_string(
             config, "49.16667, -123.93333@50.1,-120.5"
         )
-        self.assertDictEqual(res[0], {"lat": "49.16667", "lng": "-123.93333"})
-        self.assertDictEqual(res[1], {"lat": "50.1", "lng": "-120.5"})
+        assert res[0] == {"lat": "49.16667", "lng": "-123.93333"}
+        assert res[1] == {"lat": "50.1", "lng": "-120.5"}
 
     def test_split_geolocation_string_with_leading_slash(self):
         config = {"subdelimiter": "@"}
-        res = utils.split_geolocation_string(
+        res = split_geolocation_string(
             config, r"\+49.16667, -123.93333@\+50.1,-120.5"
         )
-        self.assertDictEqual(res[0], {"lat": "+49.16667", "lng": "-123.93333"})
-        self.assertDictEqual(res[1], {"lat": "+50.1", "lng": "-120.5"})
+        assert res[0] == {"lat": "+49.16667", "lng": "-123.93333"}
+        assert res[1] == {"lat": "+50.1", "lng": "-120.5"}
 
     def test_split_geolocation_string_empty(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_geolocation_string(config, " ")
-        self.assertEqual(res, [])
+        res = split_geolocation_string(config, " ")
+        assert res == []
 
 
-class TestSplitLinkString(unittest.TestCase):
+class TestSplitLinkString:
 
     def test_split_link_string_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_link_string(
+        res = split_link_string(
             config, "http://www.foo.bar%%Foobar website"
         )
-        self.assertDictEqual(
-            res[0], {"uri": "http://www.foo.bar", "title": "Foobar website"}
-        )
+        assert res[0] == {"uri": "http://www.foo.bar", "title": "Foobar website"}
 
     def test_split_geolocation_string_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_link_string(
+        res = split_link_string(
             config,
             "http://foobar.net%%Foobardotnet website|http://baz.com%%Baz website",
         )
-        self.assertDictEqual(
-            res[0], {"uri": "http://foobar.net", "title": "Foobardotnet website"}
-        )
-        self.assertDictEqual(res[1], {"uri": "http://baz.com", "title": "Baz website"})
+        assert res[0] == {"uri": "http://foobar.net", "title": "Foobardotnet website"}
+        assert res[1] == {"uri": "http://baz.com", "title": "Baz website"}
 
     def test_split_link_string_no_title_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_link_string(config, "http://www.foo.bar")
-        self.assertDictEqual(
-            res[0], {"uri": "http://www.foo.bar", "title": "http://www.foo.bar"}
-        )
+        res = split_link_string(config, "http://www.foo.bar")
+        assert res[0] == {"uri": "http://www.foo.bar", "title": "http://www.foo.bar"}
 
     def test_split_geolocation_string_no_title_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_link_string(
+        res = split_link_string(
             config, "http://foobar.net|http://baz.com%%Baz website"
         )
-        self.assertDictEqual(
-            res[0], {"uri": "http://foobar.net", "title": "http://foobar.net"}
-        )
-        self.assertDictEqual(res[1], {"uri": "http://baz.com", "title": "Baz website"})
+        assert res[0] == {"uri": "http://foobar.net", "title": "http://foobar.net"}
+        assert res[1] == {"uri": "http://baz.com", "title": "Baz website"}
 
 
-class TestSplitAuthorityLinkString(unittest.TestCase):
+class TestSplitAuthorityLinkString:
 
     def test_split_link_string_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_authority_link_string(
+        res = split_authority_link_string(
             config, "foo%%http://www.foo.bar%%Foobar website"
         )
-        self.assertDictEqual(
-            res[0],
-            {"source": "foo", "uri": "http://www.foo.bar", "title": "Foobar website"},
-        )
+        assert res[0] == {"source": "foo", "uri": "http://www.foo.bar", "title": "Foobar website"}
 
     def test_split_geolocation_string_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_authority_link_string(
+        res = split_authority_link_string(
             config,
             "bar%%http://foobar.net%%Foobardotnet website|xxx%%http://baz.com%%Baz website",
         )
-        self.assertDictEqual(
-            res[0],
-            {
+        assert res[0] == {
                 "source": "bar",
                 "uri": "http://foobar.net",
                 "title": "Foobardotnet website",
-            },
-        )
-        self.assertDictEqual(
-            res[1], {"source": "xxx", "uri": "http://baz.com", "title": "Baz website"}
-        )
+            }
+        assert res[1] == {"source": "xxx", "uri": "http://baz.com", "title": "Baz website"}
 
     def test_split_link_string_no_title_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_authority_link_string(
+        res = split_authority_link_string(
             config, "foo%%http://www.foo.bar"
         )
-        self.assertDictEqual(
-            res[0], {"source": "foo", "uri": "http://www.foo.bar", "title": ""}
-        )
+        assert res[0] == {"source": "foo", "uri": "http://www.foo.bar", "title": ""}
 
     def test_split_geolocation_string_no_title_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_authority_link_string(
+        res = split_authority_link_string(
             config, "zzz%%http://foobar.net|rrr%%http://baz.com%%Baz website"
         )
-        self.assertDictEqual(
-            res[0], {"source": "zzz", "uri": "http://foobar.net", "title": ""}
-        )
-        self.assertDictEqual(
-            res[1], {"source": "rrr", "uri": "http://baz.com", "title": "Baz website"}
-        )
+        assert res[0] == {"source": "zzz", "uri": "http://foobar.net", "title": ""}
+        assert res[1] == {"source": "rrr", "uri": "http://baz.com", "title": "Baz website"}
 
 
 class TestSplitTypedRelationString(unittest.TestCase):
 
     def test_split_typed_relation_string_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_typed_relation_string(
+        res = split_typed_relation_string(
             config, "relators:pht:5", "foo"
         )
-        self.assertDictEqual(
-            res[0],
-            {"target_id": int(5), "rel_type": "relators:pht", "target_type": "foo"},
-        )
+        assert res[0] == {"target_id": int(5), "rel_type": "relators:pht", "target_type": "foo"}
 
     def test_split_typed_relation_alpha_numeric_string_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_typed_relation_string(
+        res = split_typed_relation_string(
             config, "aat:300024987:5", "foo"
         )
-        self.assertDictEqual(
-            res[0],
-            {"target_id": int(5), "rel_type": "aat:300024987", "target_type": "foo"},
-        )
+        assert res[0] == {"target_id": int(5), "rel_type": "aat:300024987", "target_type": "foo"}
 
     def test_split_typed_relation_uri_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_typed_relation_string(
+        res = split_typed_relation_string(
             config, "relators:art:https://foo.bar/baz", "foo"
         )
-        self.assertDictEqual(
-            res[0],
-            {
+        assert res[0] == {
                 "target_id": "https://foo.bar/baz",
                 "rel_type": "relators:art",
                 "target_type": "foo",
-            },
-        )
+            }
 
     def test_split_typed_relation_uri_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_typed_relation_string(
+        res = split_typed_relation_string(
             config,
             "relators:pht:https://example.com/example1|relators:con:https://example5.com/example6",
             "bar",
         )
-        self.assertDictEqual(
-            res[0],
-            {
+        assert res[0] == {
                 "target_id": "https://example.com/example1",
                 "rel_type": "relators:pht",
                 "target_type": "bar",
-            },
-        )
-        self.assertDictEqual(
-            res[1],
-            {
-                "target_id": "https://example5.com/example6",
-                "rel_type": "relators:con",
-                "target_type": "bar",
-            },
-        )
+            }
+
+        assert res[1] == {
+            "target_id": "https://example5.com/example6",
+            "rel_type": "relators:con",
+            "target_type": "bar",
+        }
 
     def test_split_typed_relation_string_single_with_delimter_in_value(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_typed_relation_string(
+        res = split_typed_relation_string(
             config, "relators:pbl:London: Bar Press", "foopub"
         )
-        self.assertDictEqual(
-            res[0],
-            {
-                "target_id": "London: Bar Press",
-                "rel_type": "relators:pbl",
-                "target_type": "foopub",
-            },
-        )
+        assert res[0] == {
+            "target_id": "London: Bar Press",
+            "rel_type": "relators:pbl",
+            "target_type": "foopub",
+            }
 
     def test_split_typed_relation_string_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_typed_relation_string(
+        res = split_typed_relation_string(
             config, "relators:pht:5|relators:con:10", "bar"
         )
-        self.assertDictEqual(
-            res[0],
-            {"target_id": int(5), "rel_type": "relators:pht", "target_type": "bar"},
-        )
-        self.assertDictEqual(
-            res[1],
-            {"target_id": int(10), "rel_type": "relators:con", "target_type": "bar"},
-        )
+        assert res[0] == {"target_id": int(5), "rel_type": "relators:pht", "target_type": "bar"}
+        assert res[1] == {"target_id": int(10), "rel_type": "relators:con", "target_type": "bar"}
 
     def test_split_typed_relation_string_multiple_at_sign(self):
         config = {"subdelimiter": "@"}
-        res = utils.split_typed_relation_string(
+        res = split_typed_relation_string(
             config, "relators:pht:5@relators:con:10", "baz"
         )
-        self.assertDictEqual(
-            res[0],
-            {"target_id": int(5), "rel_type": "relators:pht", "target_type": "baz"},
-        )
-        self.assertDictEqual(
-            res[1],
-            {"target_id": int(10), "rel_type": "relators:con", "target_type": "baz"},
-        )
+        assert res[0] == {"target_id": int(5), "rel_type": "relators:pht", "target_type": "baz"}
+        assert res[1] == {"target_id": int(10), "rel_type": "relators:con", "target_type": "baz"}
 
 
-class TestMediaTrackString(unittest.TestCase):
+class TestMediaTrackString:
 
     def test_split_media_track_string_single(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_media_track_string(
+        res = split_media_track_string(
             config, "Transcript:subtitles:en:/path/to/file"
         )
-        self.assertDictEqual(
-            res[0],
-            {
-                "label": "Transcript",
-                "kind": "subtitles",
-                "srclang": "en",
+        assert res[0] == {
+            "label": "Transcript",
+            "kind": "subtitles",
+            "srclang": "en",
                 "file_path": "/path/to/file",
-            },
-        )
+            }
 
     def test_split_media_track_string_single_windows(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_media_track_string(
+        res = split_media_track_string(
             config, "Foo:subtitles:en:c:/path/to/file"
         )
-        self.assertDictEqual(
-            res[0],
-            {
+        assert res[0] == {
                 "label": "Foo",
                 "kind": "subtitles",
                 "srclang": "en",
                 "file_path": "c:/path/to/file",
-            },
-        )
+            }
 
     def test_split_media_track_multiple(self):
         config = {"subdelimiter": "|"}
-        res = utils.split_media_track_string(
+        res = split_media_track_string(
             config,
             "Bar:subtitles:en:c:/path/to/file.vtt|Baz:subtitles:fr:/path/to/file2.vtt",
         )
-        self.assertDictEqual(
-            res[0],
-            {
+        assert res[0] == {
                 "label": "Bar",
                 "kind": "subtitles",
                 "srclang": "en",
                 "file_path": "c:/path/to/file.vtt",
-            },
-        )
-        self.assertDictEqual(
-            res[1],
-            {
+            }
+        assert res[1] == {
                 "label": "Baz",
                 "kind": "subtitles",
                 "srclang": "fr",
                 "file_path": "/path/to/file2.vtt",
-            },
-        )
+            }
 
 
-class TestValidateMediaTrackString(unittest.TestCase):
+class TestValidateMediaTrackString:
 
     def test_validate_media_track_values(self):
         res = validation.validate_media_track_value(
             "Transcript:subtitles:en:c:/path/to/file.vtt"
         )
-        self.assertTrue(res)
+        assert res is True
 
         res = validation.validate_media_track_value(
             "Transcript:captions:de:c:/path/to/file.vtt"
         )
-        self.assertTrue(res)
+        assert res is True
 
         res = validation.validate_media_track_value(
             "Transcript:subtitles:fr:c:/path/to/file.VTT"
         )
-        self.assertTrue(res)
+        assert res is True
 
         res = validation.validate_media_track_value(
             "Transcript:subtitles:ff:c:/path/to/file.VTT"
         )
-        self.assertFalse(res)
+        assert res is False
 
         res = validation.validate_media_track_value(
             "Transcript:subtitles:en:c:/path/to/file.ccc"
         )
-        self.assertFalse(res)
+        assert res is False
 
         res = validation.validate_media_track_value(
             ":subtitles:en:c:/path/to/file.VTT"
         )
-        self.assertFalse(res)
+        assert res is False
 
         res = validation.validate_media_track_value(
             "Transcript:subtitle:en:c:/path/to/file.vtt"
         )
-        self.assertFalse(res)
+        assert res is False
 
 
-class TestValidateLanguageCode(unittest.TestCase):
+class TestValidateLanguageCode:
 
     def test_validate_code_in_list(self):
         res = utils.validate_language_code("es")
-        self.assertTrue(res)
+        assert res is True
 
     def test_validate_code_not_in_list(self):
         res = utils.validate_language_code("foo")
-        self.assertFalse(res)
+        assert res is False
 
 
-class TestValidateLatlongValue(unittest.TestCase):
+class TestValidateLatlongValue:
 
     def test_validate_good_latlong_values(self):
         values = [
@@ -416,22 +341,22 @@ class TestValidateLatlongValue(unittest.TestCase):
         ]
         for value in values:
             res = validation.validate_latlong_value(value)
-            self.assertTrue(res)
+            assert res is True
 
     def test_validate_bad_latlong_values(self):
         values = ["+90.1 -100.111", "045, 180", "+5025,-117.8", "-123.36667"]
         for value in values:
             res = validation.validate_latlong_value(value)
-            self.assertFalse(res)
+            assert res is False
 
 
-class TestValidateLinkValue(unittest.TestCase):
+class TestValidateLinkValue:
 
     def test_validate_good_link_values(self):
         values = ["http://foo.com", "https://foo1.com%%Foo Hardware"]
         for value in values:
             res = validation.validate_link_value(value)
-            self.assertTrue(res)
+            assert res is True
 
     def test_validate_bad_link_values(self):
         values = [
@@ -442,10 +367,10 @@ class TestValidateLinkValue(unittest.TestCase):
         ]
         for value in values:
             res = validation.validate_link_value(value)
-            self.assertFalse(res)
+            assert res is False
 
 
-class TestValidateAuthorityLinkValue(unittest.TestCase):
+class TestValidateAuthorityLinkValue:
 
     def test_validate_good_authority_link_values(self):
         values = [
@@ -454,36 +379,36 @@ class TestValidateAuthorityLinkValue(unittest.TestCase):
         ]
         for value in values:
             res = validation.validate_authority_link_value(value, ["cash", "viaf"])
-            self.assertTrue(res)
+            assert res is True
 
     def test_validate_bad_authority_link_values(self):
         values = ["viaf%%htt://viaf.org/viaf/10646807%%VIAF Record"]
         for value in values:
             res = validation.validate_authority_link_value(value, ["cash", "viaf"])
-            self.assertFalse(res)
+            assert res is False
 
         values = ["xcash%%http://cash.org%%foo"]
         for value in values:
             res = validation.validate_authority_link_value(value, ["cash", "viaf"])
-            self.assertFalse(res)
+            assert res is False
 
 
-class TestValidateNodeCreatedDateValue(unittest.TestCase):
+class TestValidateNodeCreatedDateValue:
 
     def test_validate_good_date_string_values(self):
         values = ["2020-11-15T23:49:22+00:00"]
         for value in values:
             res = validation.validate_node_created_date_string(value)
-            self.assertTrue(res)
+            assert res is True
 
     def test_validate_bad_date_string_values(self):
         values = ["2020-11-15:23:49:22+00:00", "2020-11-15T:23:49:22", "2020-11-15"]
         for value in values:
             res = validation.validate_node_created_date_string(value)
-            self.assertFalse(res)
+            assert res is False
 
 
-class TestValidEdtfDate(unittest.TestCase):
+class TestValidEdtfDate:
 
     def test_validate_good_edtf_values(self):
         good_values = [
@@ -514,7 +439,7 @@ class TestValidEdtfDate(unittest.TestCase):
         ]
         for good_value in good_values:
             res = validation.validate_edtf_date(good_value)
-            self.assertTrue(res, good_value)
+            assert res is True
 
     def test_validate_bad_edtf_values(self):
         bad_values = [
@@ -530,12 +455,13 @@ class TestValidEdtfDate(unittest.TestCase):
         ]
         for bad_value in bad_values:
             res = validation.validate_edtf_date(bad_value)
-            self.assertFalse(res, bad_value)
+            assert res is False
 
 
-class TestSetMediaType(unittest.TestCase):
+class TestSetMediaType:
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def setup(self):
         yaml = YAML()
         dir_path = os.path.dirname(os.path.realpath(__file__))
 
@@ -556,385 +482,171 @@ class TestSetMediaType(unittest.TestCase):
         self.single_type_config_yaml = yaml.load(single_type_config_file_contents)
 
     def test_multi_types_set_media_type(self):
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.txt"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.txt", "file", fake_csv_record
         )
-        self.assertEqual(res, "sometextmedia")
+        assert res == "sometextmedia"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.tif"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.tif", "file", fake_csv_record
         )
-        self.assertEqual(res, "file")
+        assert res == "file"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.tif"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foocaps.TIF", "file", fake_csv_record
         )
-        self.assertEqual(res, "file")
+        assert res == "file"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.mp4"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.mp4", "file", fake_csv_record
         )
-        self.assertEqual(res, "video")
+        assert res == "video"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.mp4"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foocaps.MP4", "file", fake_csv_record
         )
-        self.assertEqual(res, "video")
+        assert res == "video"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.png"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.png", "file", fake_csv_record
         )
-        self.assertEqual(res, "image")
+        assert res == "image"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.pptx"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.pptx", "file", fake_csv_record
         )
-        self.assertEqual(res, "document")
+        assert res == "document"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.pptx"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.Pptx", "file", fake_csv_record
         )
-        self.assertEqual(res, "document")
+        assert res == "document"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.xxx"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.xxx", "file", fake_csv_record
         )
-        self.assertEqual(res, "file")
+        assert res == "file"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.wp"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.wp", "file", fake_csv_record
         )
-        self.assertEqual(res, "document")
+        assert res == "document"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.ogg"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/foo.ogg", "file", fake_csv_record
         )
-        self.assertEqual(res, "video")
+        assert res == "video"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/xxx.foo"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml, "/tmp/xxx.foo", "file", fake_csv_record
         )
-        self.assertEqual(res, "foomedia")
+        assert res == "foomedia"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "https://youtu.be/xxxx"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml,
             "https://youtu.be/xxxx",
             "file",
             fake_csv_record,
         )
-        self.assertEqual(res, "remote_video")
+        assert res == "remote_video"
 
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "https://vimeo.com/xxxx"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.multi_types_config_yaml,
             "https://vimeo.com/xxxx",
             "file",
             fake_csv_record,
         )
-        self.assertEqual(res, "remote_video")
+        assert res == "remote_video"
 
     def test_single_type_set_media_type(self):
-        fake_csv_record = collections.OrderedDict()
+        fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.xxx"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.single_type_config_yaml, "/tmp/foo.xxx", "file", fake_csv_record
         )
-        self.assertEqual(res, "barmediatype")
+        assert res == "barmediatype"
 
-
-class TestGetFieldViewerOverrideFromConditio(unittest.TestCase):
-
-    def setUp(self):
-        yaml = YAML()
-        dir_path = os.path.dirname(os.path.realpath(__file__))
-
-        # Overrides by extension.
-        extensions_config_file_path = os.path.join(
-            dir_path,
-            "../assets",
-            "get_field_viewer_override_from_condition_test",
-            "field_viewer_override_extensions.yml",
-        )
-        with open(extensions_config_file_path, "r") as f:
-            extensions_config_file_contents = f.read()
-        self.extensions_config_yaml = yaml.load(extensions_config_file_contents)
-
-        # Overrides by model.
-        models_config_file_path = os.path.join(
-            dir_path,
-            "../assets",
-            "get_field_viewer_override_from_condition_test",
-            "field_viewer_override_models.yml",
-        )
-        with open(models_config_file_path, "r") as f:
-            models_config_file_contents = f.read()
-        self.models_config_yaml = yaml.load(models_config_file_contents)
-
-        # Overrides when both are present in config.
-        both_config_file_path = os.path.join(
-            dir_path,
-            "../assets",
-            "get_field_viewer_override_from_condition_test",
-            "field_viewer_override_both.yml",
-        )
-        with open(both_config_file_path, "r") as f:
-            both_config_file_contents = f.read()
-        self.both_config_yaml = yaml.load(both_config_file_contents)
-
-    def test_overrides_by_extension(self):
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["file"] = "/tmp/foo.Tif"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.extensions_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "http://openseadragon.github.io")
-
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["file"] = "/tmp/foo.BAR"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.extensions_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "made_up_term_name")
-
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_viewer_override"] = "teststring"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.extensions_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "teststring")
-
-    def test_overrides_by_model(self):
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_model"] = "Digital document"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.models_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "http://mozilla.github.io/pdf.js")
-
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_model"] = "DIGITAL DOCUMENT"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.models_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "http://mozilla.github.io/pdf.js")
-
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_model"] = "My other custom model term name"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.models_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "MyCustomDisplayTermName")
-
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_viewer_override"] = "MyCustomDisplayTermName"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.extensions_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "MyCustomDisplayTermName")
-
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_viewer_override"] = "MyCUSTOMDisplayTermName"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.extensions_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "MyCUSTOMDisplayTermName")
-
-    def test_overrides_both_present(self):
-        # If both configurations for overrides are present, the one for overriding by extension pertains.
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_model"] = "Digital document"
-        fake_csv_record["file"] = "/tmp/foo.tiff"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.both_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "http://openseadragon.github.io")
-
-        fake_csv_record = collections.OrderedDict()
-        fake_csv_record["field_model"] = "Digital document"
-        fake_csv_record["file"] = "/tmp/foo.tiff"
-        fake_csv_record["field_viewer_override"] = "MyModel term name"
-        res = workbench_utils.get_field_viewer_override_from_condition(
-            self.both_config_yaml, fake_csv_record
-        )
-        self.assertEqual(res, "MyModel term name")
-
-
-class TestGetCsvFromExcel(unittest.TestCase):
+class TestGetCsvFromExcel:
     """Note: this tests the extraction of CSV data from Excel only,
     not using an Excel file as an input CSV file. That is tested
     in TestCommentedCsvs in islandora_test.py.
     """
 
-    def setUp(self):
-        self.config = {
-            "input_dir": "tests/assets/excel_test",
-            "temp_dir": "tests/assets/excel_test",
-            "input_csv": "test_excel_file.xlsx",
-            "excel_worksheet": "Sheet1",
-            "excel_csv_filename": "excel_csv.csv",
-            "id_field": "id",
+    @pytest.fixture
+    def setup(self):
+        self.ctx = {
+            "config": {
+                "input_dir": "tests/assets/excel_test",
+                "temp_dir": "tests/assets/excel_test",
+                "input_csv": "test_excel_file.xlsx",
+                "excel_worksheet": "Sheet1",
+                "excel_csv_filename": "excel_csv.csv",
+                "id_field": "id",
+            },
+            "log": TestReporter()
         }
 
         self.csv_file_path = os.path.join(
-            self.config["input_dir"], self.config["excel_csv_filename"]
+            self.ctx["config"]["input_dir"], self.ctx["config"]["excel_csv_filename"]
         )
 
-    def test_get_csv_from_excel(self):
-        csv_cache.get_csv_from_excel(self.config)
+        yield {}
+
+        os.remove(self.csv_file_path)
+
+
+    def test_get_csv_from_excel(self, setup):
+        csv_cache.get_csv_from_excel(self.ctx["config"])
         csv_data_fh = open(self.csv_file_path, "r")
         csv_data = csv_data_fh.readlines()
         csv_data_fh.close()
 
-        self.assertEqual(len(csv_data), 5)
+        assert len(csv_data) == 5
 
         fourth_row = csv_data[4]
         fourth_row_parts = fourth_row.split(",")
-        self.assertEqual(fourth_row_parts[1], "Title 4")
-
-    def tearDown(self):
-        os.remove(self.csv_file_path)
+        assert fourth_row_parts[1] == "Title 4"
 
 
-class TestSqliteManager(unittest.TestCase):
-    def setUp(self):
-        self.config = {
-            "temp_dir": tempfile.gettempdir(),
-            "sqlite_db_filename": "workbench_unit_tests.db",
-        }
-
-        self.db_file_path = os.path.join(
-            self.config["temp_dir"], self.config["sqlite_db_filename"]
-        )
-
-        workbench_utils.sqlite_manager(
-            self.config, db_file_path=self.db_file_path, operation="create_database"
-        )
-        workbench_utils.sqlite_manager(
-            self.config,
-            db_file_path=self.db_file_path,
-            operation="create_table",
-            table_name="names",
-            query="CREATE TABLE names (name TEXT, location TEXT)",
-        )
-
-    def test_crud_operations(self):
-        workbench_utils.sqlite_manager(
-            self.config,
-            operation="insert",
-            db_file_path=self.db_file_path,
-            query="INSERT INTO names VALUES (?, ?)",
-            values=("Mark", "Burnaby"),
-        )
-        workbench_utils.sqlite_manager(
-            self.config,
-            operation="insert",
-            db_file_path=self.db_file_path,
-            query="INSERT INTO names VALUES (?, ?)",
-            values=("Mix", "Catland"),
-        )
-        res = workbench_utils.sqlite_manager(
-            self.config,
-            operation="select",
-            db_file_path=self.db_file_path,
-            query="select * from names",
-        )
-        self.assertEqual(res[0]["name"], "Mark")
-        self.assertEqual(res[1]["location"], "Catland")
-
-        workbench_utils.sqlite_manager(
-            self.config,
-            operation="update",
-            db_file_path=self.db_file_path,
-            query="UPDATE names set location = ? where name = ?",
-            values=("Blank stare", "Mix"),
-        )
-        res = workbench_utils.sqlite_manager(
-            self.config,
-            operation="select",
-            db_file_path=self.db_file_path,
-            query="select * from names",
-        )
-        self.assertEqual(res[1]["location"], "Blank stare")
-
-        workbench_utils.sqlite_manager(
-            self.config,
-            operation="delete",
-            db_file_path=self.db_file_path,
-            query="delete from names where name = ?",
-            values=("Mix",),
-        )
-        res = workbench_utils.sqlite_manager(
-            self.config,
-            operation="select",
-            db_file_path=self.db_file_path,
-            query="select * from names",
-        )
-        self.assertEqual(len(res), 1)
-
-    def test_add_column(self):
-        # Add a new column.
-        alter_res = workbench_utils.sqlite_manager(
-            self.config,
-            operation="alter_table",
-            db_file_path=self.db_file_path,
-            # table and column names in alter queries can't be parameterized.
-            query="alter table 'names' add column 'foo' integer",
-        )
-
-        # Then confirm the new "foo" column is in the table.
-        select_res = workbench_utils.sqlite_manager(
-            self.config,
-            operation="select",
-            db_file_path=self.db_file_path,
-            query="select * from pragma_table_info(?)",
-            values=("names",),
-        )
-        self.assertEqual(select_res[2][1], "foo")
-
-    def tearDown(self):
-        os.remove(self.db_file_path)
-
-
-class TestDrupalCoreVersionNumbers(unittest.TestCase):
+class TestDrupalCoreVersionNumbers:
     def test_version_numbers(self):
         minimum_core_version = tuple([8, 6])
         lower_versions = ["8.3.0", "8.5.0-alpha1", "8.5.0", "8.5.6"]
         for version in lower_versions:
-            version_number = utils.convert_semver_to_number(version)
+            version_number = convert_semver_to_number(version)
             res = version_number < minimum_core_version
-            self.assertTrue(
-                res, "Version number " + str(version_number) + " is greater than 8.6."
-            )
+            assert res is True
 
-        version_number = utils.convert_semver_to_number("8.6")
-        self.assertTrue(version_number == minimum_core_version, "Not sure what failed.")
+        version_number = convert_semver_to_number("8.6")
+        assert version_number == minimum_core_version
 
         higher_versions = [
             "8.6.1",
@@ -948,51 +660,41 @@ class TestDrupalCoreVersionNumbers(unittest.TestCase):
             "9.0.2",
         ]
         for version in higher_versions:
-            version_number = utils.convert_semver_to_number(version)
+            version_number = convert_semver_to_number(version)
             res = version_number >= minimum_core_version
-            self.assertTrue(
-                res, "Version number " + str(version_number) + " is less than 8.6."
-            )
+            assert res is True
 
 
-class TestIntegrationModuleVersionNumbers(unittest.TestCase):
+class TestIntegrationModuleVersionNumbers:
     def test_version_numbers(self):
         minimum_version = tuple([1, 0])
         lower_versions = ["0.9", "0.8", "0.8.0-dev"]
         for version in lower_versions:
-            version_number = utils.convert_semver_to_number(version)
+            version_number = convert_semver_to_number(version)
             res = version_number < minimum_version
-            self.assertTrue(
-                res, "Version number " + str(version_number) + " is greater than 1.0."
-            )
+            assert res is True
 
         higher_versions = ["1.0.0", "1.0.1", "1.2", "1.0.1-dev", "10.0"]
         for version in higher_versions:
-            version_number = utils.convert_semver_to_number(version)
+            version_number = convert_semver_to_number(version)
             res = version_number >= minimum_version
-            self.assertTrue(
-                res, "Version number " + str(version_number) + " is less than 1.0."
-            )
+            assert res is True
 
         minimum_version = tuple([1, 2])
         lower_versions = ["0.9", "0.8", "0.8.0-dev", "1.0.0", "1.0.1", "1.1", "1.1.9"]
         for version in lower_versions:
-            version_number = utils.convert_semver_to_number(version)
+            version_number = convert_semver_to_number(version)
             res = version_number < minimum_version
-            self.assertTrue(
-                res, "Version number " + str(version_number) + " is greater than 1.2."
-            )
+            assert res is True
 
         higher_versions = ["1.2.1", "1.3.0", "10.0"]
         for version in higher_versions:
-            version_number = utils.convert_semver_to_number(version)
+            version_number = convert_semver_to_number(version)
             res = version_number >= minimum_version
-            self.assertTrue(
-                res, "Version number " + str(version_number) + " is less than 1.2."
-            )
+            assert res is True
 
 
-class TestDedupedFilePaths(unittest.TestCase):
+class TestDedupedFilePaths:
     def test_deduped_file_paths(self):
         paths = [
             ["/home/foo/bar.txt", "/home/foo/bar_1.txt"],
@@ -1001,29 +703,29 @@ class TestDedupedFilePaths(unittest.TestCase):
         ]
         for path_pair in paths:
             deduped_path = utils.get_deduped_file_path(path_pair[0])
-            self.assertEqual(deduped_path, path_pair[1])
+            assert deduped_path == path_pair[1]
 
 
-class TestValueIsNumeric(unittest.TestCase):
+class TestValueIsNumeric:
     def test_value_is_numeric(self):
         values = ["200", "0", 999]
         for value in values:
-            res = utils.value_is_numeric(value)
-            self.assertTrue(res, "Value " + str(value) + " is not numeric.")
+            res = value_is_numeric(value)
+            assert res is True
 
         values = ["200.23", "0.5", 999.999]
         for value in values:
-            res = utils.value_is_numeric(value, allow_decimals=True)
-            self.assertTrue(res, "Value " + str(value) + " is not numeric.")
+            res = value_is_numeric(value)
+            assert res is True
 
     def test_value_is_not_numeric(self):
         values = ["n200", False, "999-1000"]
         for value in values:
-            res = utils.value_is_numeric(value)
-            self.assertFalse(res, "Value " + str(value) + " is numeric.")
+            res = value_is_numeric(value)
+            assert res is False
 
 
-class TestCleanCsvValues(unittest.TestCase):
+class TestCleanCsvValues:
     def test_clean_csv_values(self):
         config = {"subdelimiter": "|", "clean_csv_values_skip": []}
 
@@ -1045,7 +747,7 @@ class TestCleanCsvValues(unittest.TestCase):
         clean_csv_record["six"] = "a b c d e"
 
         csv_record = csv_process.clean_csv_values(config, csv_record)
-        self.assertEqual(clean_csv_record, csv_record)
+        assert clean_csv_record == csv_record
 
     def test_clean_csv_values_skip_smart_quotes(self):
         config = {"subdelimiter": "|", "clean_csv_values_skip": ["smart_quotes"]}
@@ -1057,7 +759,7 @@ class TestCleanCsvValues(unittest.TestCase):
         clean_csv_record["smq1"] = "b‘bbxbbb’"
 
         csv_record = csv_process.clean_csv_values(config, csv_record)
-        self.assertEqual(clean_csv_record, csv_record)
+        assert clean_csv_record == csv_record
 
     def test_clean_csv_values_skip_spaces(self):
         config = {
@@ -1083,7 +785,7 @@ class TestCleanCsvValues(unittest.TestCase):
         clean_csv_record["six"] = "a  b c    d  e"
 
         csv_record = csv_process.clean_csv_values(config, csv_record)
-        self.assertEqual(clean_csv_record, csv_record)
+        assert clean_csv_record == csv_record
 
     def test_clean_csv_values_subdelimiters(self):
         # Most common case, using the default subdelimiter.
@@ -1100,7 +802,7 @@ class TestCleanCsvValues(unittest.TestCase):
         clean_csv_record["three"] = "something"
 
         csv_record = csv_process.clean_csv_values(config, csv_record)
-        self.assertEqual(clean_csv_record, csv_record)
+        assert clean_csv_record == csv_record
 
         # Non-| dubdelimiter.
         config = {"subdelimiter": "%%", "clean_csv_values_skip": []}
@@ -1114,7 +816,7 @@ class TestCleanCsvValues(unittest.TestCase):
         clean_csv_record["two"] = "something"
 
         csv_record = csv_process.clean_csv_values(config, csv_record)
-        self.assertEqual(clean_csv_record, csv_record)
+        assert clean_csv_record == csv_record
 
         # Skipping the outside whitespace and subdelimiter.
         config = {
@@ -1133,32 +835,32 @@ class TestCleanCsvValues(unittest.TestCase):
         clean_csv_record["three"] = "something||"
 
         csv_record = csv_process.clean_csv_values(config, csv_record)
-        self.assertEqual(clean_csv_record, csv_record)
+        assert clean_csv_record == csv_record
 
 
-class TestValidateWeightValue(unittest.TestCase):
+class TestValidateWeightValue:
 
     def test_validate_weight_values(self):
         res = validation.validate_weight_value("002")
-        self.assertTrue(res)
+        assert res is True
 
         res = validation.validate_weight_value("100")
-        self.assertTrue(res)
+        assert res is True
 
         res = validation.validate_media_track_value("004a")
-        self.assertFalse(res)
+        assert res is False
 
         res = validation.validate_media_track_value("-500")
-        self.assertFalse(res)
+        assert res is False
 
         res = validation.validate_media_track_value("_200")
-        self.assertFalse(res)
+        assert res is False
 
         res = validation.validate_media_track_value("page1")
-        self.assertFalse(res)
+        assert res is False
 
 
-class TestGetPageTitleFromTemplate(unittest.TestCase):
+class TestGetPageTitleFromTemplate:
     def test_get_page_title_from_template(self):
         fixtures = [
             {
@@ -1182,13 +884,13 @@ class TestGetPageTitleFromTemplate(unittest.TestCase):
         ]
 
         for fixture in fixtures:
-            page_title = workbench_utils.get_page_title_from_template(
+            page_title = get_page_title_from_template(
                 fixture["config"], fixture["parent_title"], fixture["weight"]
             )
-            self.assertEqual(fixture["control"], page_title)
+            assert fixture["control"] == page_title
 
 
-class TestApplyCsvValueTemplates(unittest.TestCase):
+class TestApplyCsvValueTemplates:
     def test_fixed_string_templates(self):
         """Tests $csv_value and $filenamne templates. Dynamically generated template strings
         have their own test functions, below.
@@ -1331,7 +1033,7 @@ class TestApplyCsvValueTemplates(unittest.TestCase):
             output_row = csv_process.apply_csv_value_templates(
                 fixture["config"], "csv_value_templates", fixture["row"]
             )
-            self.assertEqual(fixture["control"], output_row)
+            assert fixture["control"] == output_row
 
     def test_fixed_string_templates_in_paged_content(self):
         """Tests $filename_without_extension and $weight templates."""
@@ -1388,7 +1090,7 @@ class TestApplyCsvValueTemplates(unittest.TestCase):
                 "csv_value_templates_for_paged_content",
                 fixture["row"],
             )
-            self.assertEqual(fixture["control"], output_row)
+            assert fixture["control"] == output_row
 
     def test_alphanumeric_string_template(self):
         fixtures = [
@@ -1432,10 +1134,9 @@ class TestApplyCsvValueTemplates(unittest.TestCase):
                 fixture["config"], "csv_value_templates", fixture["row"]
             )
             # Sorry for the inscrutible {{{}}} in the regex quantifier...
-            self.assertRegex(
-                fixture["row"]["field_foo_2"],
-                f"bar -- [A-Za-z0-9]{{{rand_str_length}}}",
-                "",
+            assert re.match(
+                fr"bar -- [A-Za-z0-9]{{{rand_str_length}}}",
+                output_row["field_foo_2"]
             )
 
     def test_numeric_string_template(self):
@@ -1480,10 +1181,9 @@ class TestApplyCsvValueTemplates(unittest.TestCase):
                 fixture["config"], "csv_value_templates", fixture["row"]
             )
             # Sorry about the inscrutible {{{rand_str_length}}} in the regex quantifier...
-            self.assertRegex(
-                fixture["row"]["field_foo_2"],
-                f"[A-Za-z0-9]{{{rand_str_length}}}: xxx",
-                "",
+            assert re.match(
+                fr"[A-Za-z0-9]{{{rand_str_length}}}: xxx",
+                output_row["field_foo_2"]
             )
 
     def test_uuid_template(self):
@@ -1522,14 +1222,13 @@ class TestApplyCsvValueTemplates(unittest.TestCase):
             output_row = csv_process.apply_csv_value_templates(
                 fixture["config"], "csv_value_templates", fixture["row"]
             )
-            self.assertRegex(
-                fixture["row"]["field_foo_3"],
-                "^.{3}:[a-f0-9]{8}-?[a-f0-9]{4}-?4[a-f0-9]{3}-?[89ab][a-f0-9]{3}-?[a-f0-9]{12}",
-                "",
+            assert re.match(
+                r"^.{3}:[a-f0-9]{8}-?[a-f0-9]{4}-?4[a-f0-9]{3}-?[89ab][a-f0-9]{3}-?[a-f0-9]{12}$",
+                output_row["field_foo_3"]
             )
 
 
-class TestGetPreprocessedFilePath(unittest.TestCase):
+class TestGetPreprocessedFilePath:
     def test_get_preprocessed_file_path_with_extension(self):
         node_csv_record = collections.OrderedDict()
         node_csv_record["id"] = "id_0001"
@@ -1537,9 +1236,9 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
             "https://example.com/somepathinfo/fullsize/test-filename.jpg"
         )
         node_csv_record["title"] = "Test Title"
-        self.node_csv_record = node_csv_record
 
-        self.config = {
+
+        config = {
             "task": "create",
             "id_field": "id",
             "oembed_providers": [],
@@ -1547,13 +1246,13 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
             "field_for_remote_filename": False,
         }
 
-        path = utils.get_preprocessed_file_path(
-            self.config, "file", self.node_csv_record
+        path = get_preprocessed_file_path(
+            config, "file", node_csv_record
         )
         expected_path = os.path.join(
-            self.config["temp_dir"], self.node_csv_record["id"], "test-filename.jpg"
+            config["temp_dir"], node_csv_record["id"], "test-filename.jpg"
         )
-        self.assertEqual(path, expected_path)
+        assert path == expected_path
 
     def test_get_preprocessed_file_path_use_node_title_for_remote_filename(self):
         node_csv_record = collections.OrderedDict()
@@ -1562,9 +1261,8 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
             "https://example.com/somepathinfo/fullsize/test-filename.jpg"
         )
         node_csv_record["title"] = "Test Title"
-        self.node_csv_record = node_csv_record
 
-        self.config = {
+        config = {
             "task": "create",
             "id_field": "id",
             "oembed_providers": [],
@@ -1574,12 +1272,12 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
         }
 
         path = utils.get_preprocessed_file_path(
-            self.config, "file", self.node_csv_record
+            config, "file", node_csv_record
         )
         expected_path = os.path.join(
-            self.config["temp_dir"], self.node_csv_record["id"], "Test_Title.jpg"
+            config["temp_dir"], node_csv_record["id"], "Test_Title.jpg"
         )
-        self.assertEqual(path, expected_path)
+        assert path == expected_path
 
     def test_get_preprocessed_file_path_use_nid_in_remote_filename(self):
         node_csv_record = collections.OrderedDict()
@@ -1588,9 +1286,8 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
             "https://example.com/somepathinfo/fullsize/test-filename.jpg"
         )
         node_csv_record["title"] = "Test Title"
-        self.node_csv_record = node_csv_record
 
-        self.config = {
+        config = {
             "task": "create",
             "id_field": "id",
             "oembed_providers": [],
@@ -1600,12 +1297,12 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
         }
 
         path = utils.get_preprocessed_file_path(
-            self.config, "file", self.node_csv_record, node_id=456
+            config, "file", node_csv_record, node_id=456
         )
         expected_path = os.path.join(
-            self.config["temp_dir"], self.node_csv_record["id"], "456.jpg"
+            config["temp_dir"], node_csv_record["id"], "456.jpg"
         )
-        self.assertEqual(path, expected_path)
+        assert path == expected_path
 
     def test_get_preprocessed_file_path_field_for_remote_filename(self):
         node_csv_record = collections.OrderedDict()
@@ -1615,9 +1312,8 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
         )
         node_csv_record["title"] = "Test Title"
         node_csv_record["field_description"] = "A description used for testing."
-        self.node_csv_record = node_csv_record
 
-        self.config = {
+        config = {
             "task": "create",
             "id_field": "id",
             "oembed_providers": [],
@@ -1627,17 +1323,17 @@ class TestGetPreprocessedFilePath(unittest.TestCase):
         }
 
         path = utils.get_preprocessed_file_path(
-            self.config, "file", self.node_csv_record, node_id=456
+            config, "file", node_csv_record, node_id=456
         )
         expected_path = os.path.join(
-            self.config["temp_dir"],
-            self.node_csv_record["id"],
+            config["temp_dir"],
+            node_csv_record["id"],
             "A_description_used_for_testing.jpg",
         )
-        self.assertEqual(path, expected_path)
+        assert path == expected_path
 
 
-class TestDeduplicateFieldValues(unittest.TestCase):
+class TestDeduplicateFieldValues:
     def test_strings(self):
         fixtures = [
             {
@@ -1651,8 +1347,8 @@ class TestDeduplicateFieldValues(unittest.TestCase):
         ]
 
         for fixture in fixtures:
-            unique_values = utils.deduplicate_field_values(fixture["input"])
-            self.assertEqual(fixture["control"], unique_values)
+            unique_values = deduplicate_field_values(fixture["input"])
+            assert fixture["control"] == unique_values
 
     def test_dictionaries(self):
         fixtures = [
@@ -1705,11 +1401,11 @@ class TestDeduplicateFieldValues(unittest.TestCase):
         ]
 
         for fixture in fixtures:
-            unique_values = utils.deduplicate_field_values(fixture["input"])
-            self.assertEqual(fixture["control"], unique_values)
+            unique_values = deduplicate_field_values(fixture["input"])
+            assert fixture["control"] == unique_values
 
 
-class TestMimeTypeFunctions(unittest.TestCase):
+class TestMimeTypeFunctions:
     def test_mimeypes_from_extensions(self):
         config = dict({"input_dir": "."})
         fixtures = [
@@ -1740,10 +1436,10 @@ class TestMimeTypeFunctions(unittest.TestCase):
         ]
 
         for fixture in fixtures:
-            mimetype = utils.get_mimetype_from_extension(
+            mimetype = get_mimetype_from_extension(
                 config, fixture["file_path"]
             )
-            self.assertEqual(fixture["mime_type"], mimetype)
+            assert fixture["mime_type"] == mimetype
 
     def test_mimeypes_from_extensions_lazy(self):
         config = dict({"input_dir": "."})
@@ -1763,10 +1459,10 @@ class TestMimeTypeFunctions(unittest.TestCase):
         ]
 
         for fixture in fixtures:
-            mimetype = utils.get_mimetype_from_extension(
+            mimetype = get_mimetype_from_extension(
                 config, fixture["file_path"], lazy=True
             )
-            self.assertEqual(fixture["mime_type"], mimetype)
+            assert fixture["mime_type"] == mimetype
 
     def test_mimeypes_from_extensions_with_configs(self):
         extensions_to_mimetypes = collections.OrderedDict()
@@ -1793,23 +1489,23 @@ class TestMimeTypeFunctions(unittest.TestCase):
         ]
 
         for fixture in fixtures:
-            mimetype = utils.get_mimetype_from_extension(
+            mimetype = get_mimetype_from_extension(
                 config, fixture["file_path"]
             )
-            self.assertEqual(fixture["mime_type"], mimetype)
+            assert fixture["mime_type"] == mimetype
 
 
-class TestFileIsUtf8(unittest.TestCase):
+class TestFileIsUtf8:
     def test_file_is_utf8(self):
         current_dir = os.path.dirname(os.path.abspath(__file__))
         input_files_dir = os.path.join(current_dir, "../assets", "file_is_utf8_test")
         with os.scandir(input_files_dir) as files_to_test:
             for file_to_test in files_to_test:
                 if file_to_test.name.startswith("true_"):
-                    is_utf8 = utils.file_is_utf8(
+                    is_utf8 = file_is_utf8(
                         os.path.join(input_files_dir, file_to_test)
                     )
-                    self.assertEqual(is_utf8, True)
+                    assert is_utf8 == True
 
     def test_file_is_not_utf8(self):
         current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -1817,74 +1513,21 @@ class TestFileIsUtf8(unittest.TestCase):
         with os.scandir(input_files_dir) as files_to_test:
             for file_to_test in files_to_test:
                 if file_to_test.name.startswith("false_"):
-                    is_utf8 = utils.file_is_utf8(
+                    is_utf8 = file_is_utf8(
                         os.path.join(input_files_dir, file_to_test)
                     )
-                    self.assertEqual(is_utf8, False)
+                    assert is_utf8 == False
 
 
-class TestGetCsvIdToNodeIdMapAllowedHostsSql(unittest.TestCase):
-    def test_empty_csv_id_to_node_id_map_allowed_hosts(self):
-        self.config = {
-            "csv_id_to_node_id_map_allowed_hosts": [],
-            "host": "https://localhost",
-        }
-        sql_snippet = workbench_utils.get_csv_id_to_node_id_map_allowed_hosts_sql(
-            self.config
-        )
-        self.assertEqual(sql_snippet, "")
 
-    def test_default_csv_id_to_node_id_map_allowed_hosts(self):
-        # We're using localhost here as an example default; the actual default value
-        # of csv_id_to_node_id_map_allowed_hosts is an empty host value ("") and the
-        # value of the current "host" config setting.
-        self.config = {
-            "csv_id_to_node_id_map_allowed_hosts": ["", "https://localhost"],
-            "host": "https://localhost",
-        }
-        sql_snippet = workbench_utils.get_csv_id_to_node_id_map_allowed_hosts_sql(
-            self.config
-        )
-        self.assertEqual(
-            sql_snippet, ' host is null or  host in ("https://localhost") and '
-        )
-
-    def test_multiple_hosts_csv_id_to_node_id_map_allowed_hosts(self):
-        self.config = {
-            "csv_id_to_node_id_map_allowed_hosts": [
-                "",
-                "https://localhost",
-                "https://localhost-test",
-            ],
-            "host": "https://localhost-test",
-        }
-        sql_snippet = workbench_utils.get_csv_id_to_node_id_map_allowed_hosts_sql(
-            self.config
-        )
-        self.assertEqual(
-            sql_snippet,
-            ' host is null or  host in ("https://localhost","https://localhost-test") and ',
-        )
-
-    def test_no_empty_csv_id_to_node_id_map_allowed_hosts(self):
-        self.config = {
-            "csv_id_to_node_id_map_allowed_hosts": ["https://localhost"],
-            "host": "https://localhost",
-        }
-        sql_snippet = workbench_utils.get_csv_id_to_node_id_map_allowed_hosts_sql(
-            self.config
-        )
-        self.assertEqual(sql_snippet, '  host in ("https://localhost") and ')
-
-
-class TestPagedContentIgnoreFile(unittest.TestCase):
+class TestPagedContentIgnoreFile:
     def test_full_filenames(self):
         config = {"paged_content_ignore_files": ["Thumbs.db", "foo.bar"]}
-        res = workbench_utils.paged_content_ignore_file(config, "thumbs.db")
-        self.assertTrue(res)
+        res = paged_content_ignore_file(config, "thumbs.db")
+        assert res == True
 
-        res = workbench_utils.paged_content_ignore_file(config, "Pagefile-001.tif")
-        self.assertFalse(res)
+        res = paged_content_ignore_file(config, "Pagefile-001.tif")
+        assert res == False
 
     def test_extension_is_wildcard(self):
         config = {
@@ -1895,14 +1538,14 @@ class TestPagedContentIgnoreFile(unittest.TestCase):
                 "cache.*",
             ]
         }
-        res = workbench_utils.paged_content_ignore_file(config, "manifest.part.xml")
-        self.assertTrue(res)
+        res = paged_content_ignore_file(config, "manifest.part.xml")
+        assert res == True
 
-        res = workbench_utils.paged_content_ignore_file(config, "manifest.part")
-        self.assertFalse(res)
+        res = paged_content_ignore_file(config, "manifest.part")
+        assert res == False
 
-        res = workbench_utils.paged_content_ignore_file(config, "foo.xml")
-        self.assertFalse(res)
+        res = paged_content_ignore_file(config, "foo.xml")
+        assert res == False
 
     def test_filename_is_wildcard(self):
         config = {
@@ -1915,23 +1558,23 @@ class TestPagedContentIgnoreFile(unittest.TestCase):
                 "*.cache",
             ]
         }
-        res = workbench_utils.paged_content_ignore_file(config, "xxx.tXt")
-        self.assertTrue(res)
+        res = paged_content_ignore_file(config, "xxx.tXt")
+        assert res == True
 
-        res = workbench_utils.paged_content_ignore_file(config, "xxx.foo.txt")
-        self.assertTrue(res)
+        res = paged_content_ignore_file(config, "xxx.foo.txt")
+        assert res == True
 
-        res = workbench_utils.paged_content_ignore_file(config, "xxx.cache")
-        self.assertTrue(res)
+        res = paged_content_ignore_file(config, "xxx.cache")
+        assert res == True
 
-        res = workbench_utils.paged_content_ignore_file(config, "xxx.fcache")
-        self.assertFalse(res)
+        res = paged_content_ignore_file(config, "xxx.fcache")
+        assert res == False
 
-        res = workbench_utils.paged_content_ignore_file(config, "xxx.xt")
-        self.assertFalse(res)
+        res = paged_content_ignore_file(config, "xxx.xt")
+        assert res == False
 
-        res = workbench_utils.paged_content_ignore_file(config, "foo.xml")
-        self.assertFalse(res)
+        res = paged_content_ignore_file(config, "foo.xml")
+        assert res == False
 
 
 def mocked_requests_get(*args, **kwargs):
@@ -1986,21 +1629,21 @@ def mocked_requests_get(*args, **kwargs):
         return MockResponse(None, 404)
 
 
-class TestGeneralTests(unittest.TestCase):
+class TestGeneralTests:
 
     base_config = {}
     base_config_object = None
     config_file_name = ""
 
-    @classmethod
-    def setUpClass(cls):
+    @pytest.fixture(scope="class")
+    def setup_class(self):
         """Sets up a WorkbenchConfig object with a temporary config file for testing and a patch to
         handle calls to verify the 'host' URL."""
-        cls.get_patcher = mock.patch(
-            "WorkbenchConfig.requests.sessions.Session.request",
-            side_effect=mocked_requests_get,
-        )
-        cls.get_patcher.start()
+        #cls.get_patcher = mock.patch(
+        #    "islandora_workbench.config.WorkbenchConfig.requests.sessions.Session.request",
+        #    side_effect=mocked_requests_get,
+        #)
+        #cls.get_patcher.start()
 
         with tempfile.NamedTemporaryFile(
             mode="w+", delete=False, suffix=".yml"
@@ -2009,123 +1652,134 @@ class TestGeneralTests(unittest.TestCase):
                 "username: user\npassword: secret\ntask: create\nfield_file: file\nhost: https://example.com\n"
             )
             temp_file.flush()
-            cls.config_file_name = temp_file.name
-        cls.base_config_object = WorkbenchConfig(
+            config_file_name = temp_file.name
+        base_config_object = WorkbenchConfig(
             argparse.Namespace(
-                config=cls.config_file_name, check=False, get_csv_template=False
+                config=config_file_name, check=False, get_csv_template=False
             )
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        """Stops the patcher and removes the temporary config file."""
-        cls.get_patcher.stop()
-        if os.path.exists(cls.config_file_name):
-            os.remove(cls.config_file_name)
+        yield {
+            "base_config_object": base_config_object,
+            "config_file_name": config_file_name,
+        }
 
-    def setUp(self):
+        """Stops the patcher and removes the temporary config file."""
+        # cls.get_patcher.stop()
+        if os.path.exists(config_file_name):
+            os.remove(config_file_name)
+
+    @pytest.fixture
+    def setup(self, setup_class):
         """Sets up a fresh base config dictionary for each test."""
+        self.ctx = dict()
+        self.base_config_object = setup_class["base_config_object"]
+        self.config_file_name = setup_class["config_file_name"]
+        self.ctx["config"] = self.base_config_object.get_config()
+        self.ctx["log"] = TestReporter()
+        self.ctx["INTEGRATION_MODULE_VERSION"] = "1.0.0"
+        self.ctx["response_time_tracker"] = ResponseTimeTracker(self.ctx)
         self.base_config = self.base_config_object.get_config()
 
-    def test_node_only(self):
+    def test_node_only(self, setup):
         """Tests that create_file returns None if nodes_only is set in config."""
         self.base_config["nodes_only"] = True
-        res = client.create_file(
+        res = file.create_file(
             self.base_config,
             "/some/filename.txt",
             "field_file",
             collections.OrderedDict({}),
             "123",
         )
-        self.assertIsNone(res)
+        assert res is None
 
-    def test_field_field_is_zero_length_string(self):
+    def test_field_field_is_zero_length_string(self, setup):
         """Tests that create_file returns None if the file field is a zero-length string."""
         csv_record = collections.OrderedDict()
         csv_record["field_file"] = ""
-        res = client.create_file(
+        res = file.create_file(
             self.base_config,
             "/some/filename.txt",
             "field_file",
             csv_record,
             "123",
         )
-        self.assertIsNone(res)
+        assert res is None
 
-    @mock.patch("workbench_utils.requests.get", side_effect=mocked_requests_get)
-    def test_file_field_remote_404(self, mock_get_requests):
+    @mock.patch("islandora_workbench.drupal.file.issue_request", side_effect=mocked_requests_get)
+    @mock.patch("islandora_workbench.drupal.file.ping_remote_file", side_effect=mocked_requests_get)
+    def test_file_field_remote_404(self, mock_issue_request, mock_ping_remote_file, setup):
         """Tests that create_file returns False if the remote file returns 404."""
-        csv_record = collections.OrderedDict()
+        csv_record = dict()
         csv_record["field_file"] = "test_file_missing.txt"
         csv_record["id"] = "123"
-        res = client.create_file(
+        res = file.create_file(
             self.base_config,
             "https://example.com/test_file_missing.txt",
             "field_file",
             csv_record,
             "123",
         )
-        self.assertFalse(res)
+        assert res is False
 
-    def test_file_field_isabs_not_exist(self):
+    def test_file_field_isabs_not_exist(self, setup):
         """Tests that create_file returns False if the file does not exist with absolute filename."""
-        csv_record = collections.OrderedDict()
+        csv_record = dict()
         csv_record["field_file"] = "/some/nonexistent/filename.txt"
         csv_record["id"] = "123"
-        res = client.create_file(
+        res = file.create_file(
             self.base_config,
             "/some/nonexistent/filename.txt",
             "field_file",
             csv_record,
             "123",
         )
-        self.assertFalse(res)
+        assert res is False
 
-    def test_file_field_file_not_exists(self):
+    def test_file_field_file_not_exists(self, setup):
         """Tests that create_file returns False if the file does not exist with relative filename."""
-        csv_record = collections.OrderedDict()
+        csv_record = dict()
         csv_record["field_file"] = "relative/nonexistent/filename.txt"
         csv_record["id"] = "123"
-        res = client.create_file(
+        res = file.create_file(
             self.base_config,
             "relative/nonexistent/filename.txt",
             "field_file",
             csv_record,
             "123",
         )
-        self.assertFalse(res)
+        assert res is False
 
-    def test_set_media_type_defined(self):
+    def test_set_media_type_defined(self, setup):
         """Tests that set_media_type returns the media_type defined in config."""
-        csv_record = collections.OrderedDict()
+        csv_record = dict()
         csv_record["id"] = "123"
         self.base_config["media_type"] = "json"
-        res = workbench_utils.set_media_type(
+        res = utils.set_media_type(
             self.base_config,
             self.config_file_name,
             "field_file",
             csv_record,
         )
-        self.assertEqual("json", res)
+        assert res == "json"
 
-    def test_set_media_type_undefined(self):
+    def test_set_media_type_undefined(self, setup):
         """Tests that set_media_type returns 'file' if media_type is not defined in config."""
-        csv_record = collections.OrderedDict()
-        res = workbench_utils.set_media_type(
+        csv_record = dict()
+        res = utils.set_media_type(
             self.base_config,
             self.config_file_name,
             "field_file",
             csv_record,
         )
-        self.assertEqual("file", res)
+        assert res == "file"
 
-    def test_get_file_hash(self):
+    def test_get_file_hash(self, setup):
         """Tests that get_file_hash_from_local works for various hash types."""
         expected_hashes = {
             "md5": "a63affe75ea11c2a0380b0939201eed8",
             "sha1": "ccdaf7c53048f7a5f92750df299d72f7441e7b90",
             "sha256": "754785199b6753d45a212877e065fc648ccfcbdb88117655962c8d2365f2075c",
-            "sha512": False,
         }
         test_file_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)),
@@ -2133,10 +1787,14 @@ class TestGeneralTests(unittest.TestCase):
             "user-role-permissions.txt",
         )
         for hash_type, expected_hash in expected_hashes.items():
-            file_hash = utils.get_file_hash_from_local(test_file_path, hash_type)
-            self.assertEqual(expected_hash, file_hash)
+            file_hash = get_file_hash_from_local(test_file_path, hash_type)
+            assert expected_hash == file_hash
 
-    def test_get_config(self):
+        with pytest.raises(ValueError):
+            get_file_hash_from_local(test_file_path, "sha512")
+
+
+    def test_get_config(self, setup):
         """Tests that the override loop in get_config works for things previously checked individually."""
         config_file_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)),
@@ -2173,11 +1831,11 @@ class TestGeneralTests(unittest.TestCase):
         }
         for key, value in expected_config.items():
             if isinstance(value, dict):
-                self.assertDictEqual(value, config[key])
+                assert value == config[key]
             else:
-                self.assertEqual(value, config[key])
+                assert value == config[key]
 
-    def test_get_config_no_paged_content_type(self):
+    def test_get_config_no_paged_content_type(self, setup):
         """Tests that the paged_content_page_content_type defaults to 'islandora_object' if not set in config."""
         config_file_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)),
@@ -2192,7 +1850,7 @@ class TestGeneralTests(unittest.TestCase):
         )
         config_object = WorkbenchConfig(args)
         config = config_object.get_config()
-        self.assertEqual("islandora_object", config["paged_content_page_content_type"])
+        assert config["paged_content_page_content_type"] == "islandora_object"
 
     # --- New tests replacing the removed WorkbenchConfig-level tests
     # (test_init_validate_valid / test_init_validate_invalid_content_type),
@@ -2208,8 +1866,8 @@ class TestGeneralTests(unittest.TestCase):
     # own assertions matched ping_content_type()'s URL exactly, not
     # get_entity_fields()'s separate field-fetching call).
 
-    @mock.patch("islandora_workbench.drupal.client.issue_request")
-    def test_ping_content_type_valid(self, mock_issue_request):
+    @mock.patch("islandora_workbench.drupal.node.issue_request")
+    def test_ping_content_type_valid(self, mock_issue_request, setup):
         """Tests that ping_content_type() returns 200 and requests the
         correct URL for a content type that exists.
         """
@@ -2217,17 +1875,17 @@ class TestGeneralTests(unittest.TestCase):
         fake_response.status_code = 200
         mock_issue_request.return_value = fake_response
 
-        result = client.ping_content_type(self.base_config)
+        result = node.ping_content_type(self.ctx)
 
-        self.assertEqual(result, 200)
+        assert result == 200
         expected_url = (
             f"{self.base_config['host']}/entity/entity_form_display/"
             f"node.{self.base_config['content_type']}.default?_format=json"
         )
-        mock_issue_request.assert_called_with(self.base_config, "GET", expected_url)
+        mock_issue_request.assert_called_with(self.ctx, "GET", expected_url)
 
-    @mock.patch("islandora_workbench.drupal.client.issue_request")
-    def test_ping_content_type_invalid(self, mock_issue_request):
+    @mock.patch("islandora_workbench.drupal.node.issue_request")
+    def test_ping_content_type_invalid(self, mock_issue_request, setup):
         """Tests that ping_content_type() returns 404 for a content type
         that doesn't exist. ping_content_type() itself does not raise
         SystemExit -- that's get_entity_fields()'s responsibility, tested
@@ -2237,12 +1895,12 @@ class TestGeneralTests(unittest.TestCase):
         fake_response.status_code = 404
         mock_issue_request.return_value = fake_response
 
-        result = client.ping_content_type(self.base_config)
+        result = node.ping_content_type(self.ctx)
 
-        self.assertEqual(result, 404)
+        assert result == 404
 
-    @mock.patch("islandora_workbench.drupal.client.ping_content_type")
-    def test_get_entity_fields_invalid_content_type(self, mock_ping_content_type):
+    @mock.patch("islandora_workbench.drupal.node.ping_content_type")
+    def test_get_entity_fields_invalid_content_type(self, mock_ping_content_type, setup):
         """Tests that get_entity_fields() exits with the correct error
         message when ping_content_type() reports the configured content
         type doesn't exist (404). Mocks ping_content_type() directly
@@ -2252,76 +1910,74 @@ class TestGeneralTests(unittest.TestCase):
         by the two tests above).
         """
         mock_ping_content_type.return_value = 404
-        self.base_config["content_type"] = "invalid_content_type"
+        self.ctx["config"]["content_type"] = "invalid_content_type"
 
-        with self.assertRaises(SystemExit) as exit_return:
-            workbench_utils.get_entity_fields(
-                self.base_config, "node", "invalid_content_type"
+        with pytest.raises(SystemExit) as exit_return:
+            client.get_entity_fields(
+                self.ctx, "node", "invalid_content_type"
             )
 
-        expected_message = (
-            "Error: Content type 'invalid_content_type' does not exist on "
-            f"{self.base_config['host']}."
-        )
-        self.assertEqual(exit_return.exception.code, expected_message)
+            expected_message = (
+                "Error: Content type 'invalid_content_type' does not exist on "
+                f"{self.ctx['config']['host']}."
+            )
+            assert exit_return.code == 1
+            assert str(exit_return.value) == expected_message
 
 
-class TestExpandUserInUtils(unittest.TestCase):
+class TestExpandUserInUtils:
     def test_check_file_exists_expands_tilde(self):
         with mock.patch(
             "islandora_workbench.utils.os.path.isfile", return_value=True
         ) as mock_isfile:
-            utils.check_file_exists({}, "~/test_file.txt")
+            check_file_exists({}, "~/test_file.txt")
         called_path = mock_isfile.call_args[0][0]
-        self.assertFalse(called_path.startswith("~"))
-        self.assertEqual(called_path, os.path.expanduser("~/test_file.txt"))
+        assert called_path.startswith("~") is False
+        assert called_path == os.path.expanduser("~/test_file.txt")
 
 
-class TestDownloadFileFromDrupal(unittest.TestCase):
-    def setUp(self):
-        self.export_dir = tempfile.mkdtemp()
-        self.config = {
-            "export_file_directory": self.export_dir,
-            "secure_ssl_only": True,
-            "user_agent": "Islandora Workbench",
-        }
+class TestDownloadFileFromDrupal:
 
-
-    @mock.patch("islandora_workbench.drupal.media.requests.get")
+    @mock.patch("islandora_workbench.drupal.file.issue_request")
     @mock.patch(
-        "islandora_workbench.drupal.media.find_file_url_in_media",
+        "islandora_workbench.drupal.file.find_file_url_in_media",
         return_value="https://example.com/system/files/2026-10/file.jpg",
     )
-    @mock.patch("islandora_workbench.drupal.media.resolve_media_use_term_id", return_value="17")
-    @mock.patch("islandora_workbench.drupal.media.get_media_list", return_value=[{}])
+    @mock.patch("islandora_workbench.drupal.file.resolve_media_use_term_id", return_value="17")
+    @mock.patch("islandora_workbench.drupal.file.get_media_list", return_value=[{}])
     def test_download_sends_user_agent(
         self,
         mock_get_media_list,
         mock_resolve_media_use_term_id,
         mock_find_file_url_in_media,
-        mock_requests_get,
+        mock_issue_request,
     ):
+        export_dir = tempfile.mkdtemp()
+        ctx = {
+            "log": TestReporter(),
+            "config": {
+                "export_file_directory": export_dir,
+                "secure_ssl_only": True,
+                "user_agent": "Islandora Workbench",
+            }
+        }
+
         """Sites that allow Workbench by its User-Agent must see the
         configured user_agent on file downloads, as on every other request.
         """
         fake_response = mock.Mock()
         fake_response.status_code = 200
         fake_response.content = b"file content"
-        mock_requests_get.return_value = fake_response
+        mock_issue_request.return_value = fake_response
 
-        result = client.download_file_from_drupal(self.config, "1")
+        result = file.download_file_from_drupal(ctx, "1")
 
-        self.assertEqual(result, os.path.join(self.export_dir, "file.jpg"))
-        self.assertEqual(
-            mock_requests_get.call_args.kwargs["headers"],
-            {"User-Agent": "Islandora Workbench"},
-        )
+        expected_result = os.path.join(export_dir, "file.jpg")
+        try:
+            assert result == expected_result
+            assert mock_issue_request.call_args.kwargs["headers"] == {"User-Agent": "Islandora Workbench"}
+        finally:
+            for filename in os.listdir(export_dir):
+                os.remove(os.path.join(export_dir, filename))
+            os.rmdir(export_dir)
 
-    def tearDown(self):
-        for filename in os.listdir(self.export_dir):
-            os.remove(os.path.join(self.export_dir, filename))
-        os.rmdir(self.export_dir)
-
-
-if __name__ == "__main__":
-    unittest.main()

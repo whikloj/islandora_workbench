@@ -9,26 +9,26 @@ from pathlib import Path
 
 import requests
 
-import workbench_utils
+
 import sys
 
-from islandora_workbench import utils, drupal
+from islandora_workbench import utils, drupal, internal
 from islandora_workbench.checks import validation
 from islandora_workbench.data_io.csv import csv_reader
 from islandora_workbench.exceptions import WorkbenchValidationException
-from workbench_utils import (get_entity_fields, check_csv_file_exists, ping_remote_file,
-                             get_field_definitions, ping_view_endpoint, set_media_type,
-                             ping_media_bundle, get_registered_media_extensions,
-                             get_additional_files_config, paged_content_ignore_file, ping_media, )
+from workbench_utils import (get_entity_fields, check_csv_file_exists, get_field_definitions, ping_view_endpoint,
+                             ping_media_bundle, ping_media, )
 from islandora_workbench.data_io.contact_sheet import generate_contact_sheet_from_csv
 from islandora_workbench.checks.internal import check_rollback_file_path_directories
-from islandora_workbench.utils import get_remote_file_extension
+from islandora_workbench.utils import get_remote_file_extension, ping_remote_file, get_registered_media_extensions, \
+    paged_content_ignore_file, get_additional_files_config
 from islandora_workbench.data_io.csv.csv_process import replace_field_labels_with_names
-from islandora_workbench.drupal.client import ping_node, ping_term
-from islandora_workbench.drupal.utils import validate_language_code
+from islandora_workbench.drupal.fields import ping_term
+from islandora_workbench.drupal.node import ping_node
+from islandora_workbench.drupal.utils import validate_language_code, set_media_type
 from islandora_workbench.utils import file_is_utf8, get_sequence_indicator_from_filename, get_file_hash_from_local, \
     create_temp_dir, check_for_required_config_keys, check_integration_module_version, check_file_exists
-from islandora_workbench.drupal import ping_islandora, client, media
+from islandora_workbench.drupal import ping_islandora, client, media, node
 from islandora_workbench.data_io.csv.csv_reader import CsvReader
 from islandora_workbench.checks.validation import validate_weight_value, validate_media_track_fields, \
     validate_numeric_fields, validate_csv_field_length, validate_text_list_fields, validate_input_dir, \
@@ -76,7 +76,7 @@ def _simple_config_checks(config: dict):
         message = f'You should set your "csv_id_to_node_id_map_dir" config setting to a location other than your system\'s temporary directory ("{config["temp_dir"]}").'
         logging.warning(message)
 
-    if workbench_utils.is_running_in_docker():
+    if internal.is_running_in_docker():
         docker_message = (
             "It appears you are running Workbench within a Docker container. Please ensure that your CSV ID to node ID map "
             + "config setting defines a location accessible outside of the Docker container; otherwise, it might be deleted when you destroy or rebuild your Docker image."
@@ -86,9 +86,7 @@ def _simple_config_checks(config: dict):
 
     if config[
         "recovery_mode_starting_from_node_id"
-    ] and utils.value_is_numeric(
-        config["recovery_mode_starting_from_node_id"]
-    ):
+    ] and utils.value_is_numeric(config["recovery_mode_starting_from_node_id"]):
         message = f'"recovery_mode" option in effect. Items that have already been ingested with node IDs starting at {config["recovery_mode_starting_from_node_id"]} will be skipped.'
         print(message)
         logging.info(message)
@@ -110,9 +108,7 @@ def _check_host_values(config: dict, field_names: list):
         )
         or (
             config["recovery_mode_starting_from_node_id"] is not False
-            and utils.value_is_numeric(
-                config["recovery_mode_starting_from_node_id"]
-            )
+            and utils.value_is_numeric(config["recovery_mode_starting_from_node_id"])
             is True
         )
     ):
@@ -265,7 +261,7 @@ def _check_media_csv_headers(config: dict, csv_headers: list):
     base_media_fields = ["status", "uid", "langcode"]
     drupal_fieldnames = list(field_definitions.keys())
     base_columns = ["media_id", "file", "node_id"]
-    additional = list(workbench_utils.get_additional_files_config(config).keys())
+    additional = list(utils.get_additional_files_config(config).keys())
 
     for csv_column_header in csv_headers:
         if (
@@ -311,7 +307,7 @@ def task_specific_checks(
         "published",
     ]
     csv_column_headers = copy.copy(reader.get_field_names())
-    additional_files = workbench_utils.get_additional_files_config(config)
+    additional_files = utils.get_additional_files_config(config)
 
     if config["task"] == "create":
         _task_specific_checks_create(
@@ -340,169 +336,6 @@ def task_specific_checks(
         _task_specific_checks_add_or_update_alt_text(config, reader)
 
 
-def _generate_geolocation_field_list(
-    field_definitions: dict, field_names_in_csv: list
-) -> list:
-    """Generate a list of geolocation fields that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param field_names_in_csv: list - the list of field names in the CSV file
-    """
-    return _generate_general_field_lists(
-        field_definitions, field_names_in_csv, "geolocation"
-    )
-
-
-def _generate_link_field_list(
-    field_definitions: dict, field_names_in_csv: list
-) -> list:
-    """Generate a list of link fields that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param field_names_in_csv: list - the list of field names in the CSV file
-    """
-    return _generate_general_field_lists(field_definitions, field_names_in_csv, "link")
-
-
-def _generate_authority_link_field_list(
-    field_definitions: dict, field_names_in_csv: list
-) -> list:
-    """Generate a list of authority link fields that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param field_names_in_csv: list - the list of field names in the CSV file
-    """
-    return _generate_general_field_lists(
-        field_definitions, field_names_in_csv, "authority_link"
-    )
-
-
-def _generate_edtf_field_list(
-    field_definitions: dict, field_names_in_csv: list
-) -> list:
-    """Generate a list of EDTF fields that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param field_names_in_csv: list - the list of field names in the CSV file
-    """
-    return _generate_general_field_lists(field_definitions, field_names_in_csv, "edtf")
-
-
-def _generate_general_field_lists(
-    field_definitions: dict, field_names_in_csv: list, field_type: str
-) -> list:
-    """Generate a list of fields of a specific type that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param field_names_in_csv: list - the list of field names in the CSV file
-    :param field_type: str - the field type to filter by (e.g., "authority_link", "edtf")
-    """
-    return [
-        key
-        for key, val in field_definitions.items()
-        if val["field_type"] == field_type and key in field_names_in_csv
-    ]
-
-
-def _generate_cardinality_field_list(
-    field_definitions: dict, csv_column_headers: list
-) -> dict:
-    """Generate a list of fields with cardinality >= 1 that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param csv_column_headers: list - the list of column headers in the CSV file
-    """
-    return {
-        key: field_definitions[key]["cardinality"]
-        for key in csv_column_headers
-        if key in field_definitions
-        and field_definitions[key]["cardinality"] > 0
-        and key != "title"
-    }
-
-
-def _generate_taxonomy_term_reference_field_list(
-    field_definitions: dict, csv_column_headers: list
-) -> list:
-    """Generate a list of taxonomy term reference fields that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param csv_column_headers: list - the list of column headers in the CSV file
-    """
-    return [
-        key
-        for key, val in field_definitions.items()
-        if val["field_type"] == "entity_reference"
-        and val["target_type"] == "taxonomy_term"
-        and key in csv_column_headers
-    ]
-
-
-def _generate_typed_relation_field_list(
-    field_definitions: dict, csv_column_headers: list
-) -> list:
-    """Generate a list of typed relation reference fields that are present in the CSV file.
-    Parameters:
-    :param field_definitions: dict - the field definitions from Drupal
-    :param csv_column_headers: list - the list of column headers in the CSV file
-
-    :return: list - a list of typed relation field names that are present in the CSV file
-    """
-    return [
-        key
-        for key, val in field_definitions.items()
-        if val["field_type"] == "typed_relation"
-        and "typed_relations" in val
-        and key in csv_column_headers
-    ]
-
-def _generate_text_with_allowed_field_list(field_definitions: dict, csv_column_headers: list) -> dict:
-    """Generate a list of fields that have allowed values defined in their field definitions and are present in the CSV file.
-    :param field_definitions: dict - the field definitions from Drupal
-    :param csv_column_headers: list - the list of column headers in the CSV file
-    :return: dict - a dictionary where keys are field names and values are their corresponding allowed values
-    """
-    return {
-        key: field_definitions[key]["allowed_values"]
-        for key in csv_column_headers
-        if key in field_definitions and "allowed_values" in field_definitions[key] and field_definitions[key]["allowed_values"] is not None
-        }
-
-def _generate_max_length_field_list(field_definitions: dict, csv_column_headers: list) -> dict:
-    """Generate a dictionary of fields that have a max_length defined in their field definitions and are present in the CSV file.
-    :param field_definitions: dict - the field definitions from Drupal
-    :param csv_column_headers: list - the list of column headers in the CSV file
-    :return: dict - a dictionary where keys are field names and values are their corresponding max_length values
-    """
-    return {
-        key: field_definitions[key]["max_length"]
-        for key in csv_column_headers
-        if key in field_definitions and "max_length" in field_definitions[key] and field_definitions[key]["max_length"] is not None
-    }
-
-def _generate_numeric_field_list(field_definitions: dict, csv_column_headers: list) -> dict:
-    """Generate a list of numeric fields that are present in the CSV file.
-    :param field_definitions: dict - the field definitions from Drupal
-    :param csv_column_headers: list - the list of column headers in the CSV file
-    :return: dict - a dictionary where keys are field names and values are whether it is a decimal containing field
-    """
-    return {
-        key: field_definitions[key]["field_type"] in ["decimal", "float"]
-        for key in csv_column_headers
-        if key in field_definitions and "field_type" in field_definitions[key] and field_definitions[key]["field_type"] in ["decimal", "float", "integer"]
-    }
-
-def _generate_media_field_list(config: dict, csv_column_headers: list) -> dict:
-    """Generate a list of media fields that are present in the CSV file.
-    :param config: dict - The configuration dictionary.
-    :param csv_column_headers: list - the list of column headers in the CSV file
-    :return: dict - a dictionary where keys are field names and values are media bundles parsed from the field_name
-    """
-    return {
-        k: k.split(":")[1]
-        for k in csv_column_headers
-        if k.startswith("media:")
-    }
 
 def _task_specific_checks_create(
     config: dict,
@@ -846,7 +679,7 @@ def _task_specific_checks_create(
     taxonomy_reference_errors = []
     for taxonomy_reference_field in taxonomy_reference_fields_present:
         try:
-            vocabularies = workbench_utils.get_field_vocabularies(
+            vocabularies = utils.get_field_vocabularies(
                 config, field_definitions, taxonomy_reference_field
             )
             _ = len(vocabularies)
@@ -1242,7 +1075,7 @@ def _task_specific_checks_update(
     taxonomy_reference_errors = []
     for taxonomy_reference_field in taxonomy_reference_fields_present:
         try:
-            vocabularies = workbench_utils.get_field_vocabularies(
+            vocabularies = utils.get_field_vocabularies(
                 config, field_definitions, taxonomy_reference_field
             )
             _ = len(vocabularies)
@@ -1514,7 +1347,7 @@ def _task_specific_checks_update_media(
     """
     rows_with_errors = []
     for row_num, row in enumerate(reader.get_csv_data(), start=1):
-        media_id = workbench_utils.extract_media_id(config, row)
+        media_id = media.extract_media_id(config, row)
         if media_id is None:
             error_message = "Could not extract media ID from row."
             rows_with_errors.append((row_num, error_message))
@@ -1721,7 +1554,7 @@ def _task_specific_checks_create_terms(
     taxonomy_reference_errors = []
     for taxonomy_reference_field in taxonomy_reference_fields_present:
         try:
-            vocabularies = workbench_utils.get_field_vocabularies(
+            vocabularies = utils.get_field_vocabularies(
                 config, field_definitions, taxonomy_reference_field
             )
             _ = len(vocabularies)
@@ -2031,7 +1864,7 @@ def _task_specific_checks_update_terms(
     taxonomy_reference_errors = []
     for taxonomy_reference_field in taxonomy_reference_fields_present:
         try:
-            vocabularies = workbench_utils.get_field_vocabularies(
+            vocabularies = utils.get_field_vocabularies(
                 config, field_definitions, taxonomy_reference_field
             )
             _ = len(vocabularies)
@@ -2318,7 +2151,7 @@ def _task_specific_checks_add_or_update_alt_text(
     for row_counter, row in enumerate(reader.get_csv_data(), start=1):
         if len(row[config["id_field"]]) > 0:
             node_id = row[config["id_field"]]
-            parent_node_exists = client.ping_node(
+            parent_node_exists = node.ping_node(
                 config, row[config["id_field"]], warn=False
             )
             if parent_node_exists is False:

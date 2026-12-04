@@ -7,38 +7,39 @@ import sys
 
 import requests
 
+from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.data_io.rollback import get_rollback_config_filepath, get_rollback_csv_filepath
 
 
-def check_rollback_file_path_directories(config: dict) -> None:
+def check_rollback_file_path_directories(ctx: dict) -> None:
     """Check that the directories for rollback and CSV file paths exist and are writable.
-    :param config: dict - The configuration settings defined by workbench_config.get_config().
+    :param ctx: dict - The context containing the configuration settings and other information.
     """
-    rollback_config_file_path = get_rollback_config_filepath(config)
+    rollback_config_file_path = get_rollback_config_filepath(ctx)
     rollback_config_file_path_head, rollback_config_file_path_tail = os.path.split(
         rollback_config_file_path
     )
     if not os.access(rollback_config_file_path_head, os.W_OK):
         message = f'Directory "{rollback_config_file_path_head}" in the rollback configuration file path does not exist or is not writable.'
-        logging.error(message)
-        sys.exit("Error: " + message)
+        ctx["log"].error(message)
+        raise WorkbenchException("Error: " + message)
 
-    if config["check"] is True:
-        logging.info(
+    if ctx["config"]["check"] is True:
+        ctx["log"].info(
             f"Rollback configuration file will be written to {rollback_config_file_path}."
         )
 
-    rollback_csv_file_path = get_rollback_csv_filepath(config)
+    rollback_csv_file_path = get_rollback_csv_filepath(ctx)
     rollback_csv_file_path_head, rollback_csv_file_path_tail = os.path.split(
         rollback_csv_file_path
     )
     if not os.access(rollback_csv_file_path_head, os.W_OK):
         message = f'Directory "{rollback_csv_file_path_head}" in the rollback CSV file path does not exist or is not writable.'
-        logging.error(message)
-        sys.exit("Error: " + message)
+        ctx["log"].error(message)
+        raise WorkbenchException("Error: " + message)
 
-    if config["check"] is True:
-        logging.info(f"Rollback CSV file will be written to {rollback_csv_file_path}.")
+    if ctx["config"]["check"] is True:
+        ctx["log"].info(f"Rollback CSV file will be written to {rollback_csv_file_path}.")
 
 
 def check_for_workbench_updates(config: dict) -> None:

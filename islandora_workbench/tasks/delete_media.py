@@ -2,11 +2,10 @@ from typing import Union
 
 from islandora_workbench.drupal.client import get_mid_from_media_url_alias
 from islandora_workbench.drupal.media import remove_media_and_file
-from islandora_workbench.tasks import Task, register_task
+from islandora_workbench.tasks import Task
 from islandora_workbench.utils import value_is_numeric
 
 
-@register_task("delete_media")
 class DeleteMediaTask(Task):
 
     name = "delete_media"

@@ -9,20 +9,21 @@ by workbench and workbench_utils.py to instantiate the correct class for each fi
 
 """
 import json
+import logging
 import os
-from typing import Union
-
-from cachetools import cached, LFUCache
-from cachetools.keys import hashkey
+import re
+import sys
+from typing import Union, Literal
 
 from islandora_workbench.checks.validation import validate_latlong_value, validate_edtf_date, validate_link_value, \
     validate_authority_link_value, validate_media_track_value
-from islandora_workbench.drupal.client import issue_request, get_term_vocab, get_term_name, ping_node, ping_term, \
-    get_entity_fields, get_entity_field_config, get_entity_field_storage
-from islandora_workbench.drupal.taxonomy import prepare_term_id
+from islandora_workbench.drupal.client import get_term_vocab, get_term_name, find_term_in_vocab, send_to_term_endpoint
+from islandora_workbench.drupal.field_definitions import get_field_definitions
+from islandora_workbench.drupal.utils import issue_request, get_term_id_from_uri
+from islandora_workbench.drupal.node import ping_node
 from islandora_workbench.utils import value_is_numeric, split_link_string, split_media_track_string, \
     split_authority_link_string, split_typed_relation_string, split_geolocation_string, truncate_csv_value, \
-    deduplicate_field_values, integration_supports_field_bundle
+    deduplicate_field_values
 
 
 class WorkbenchField:
@@ -269,7 +270,7 @@ class SimpleField(WorkbenchField):
                     subvalue = int(subvalue)
                 if field_definitions[field_name][
                     "field_type"
-                ] == "float" and value_is_numeric(subvalue, allow_decimals=True):
+                ] == "float" and value_is_numeric(subvalue):
                     subvalue = float(subvalue)
                 field_values.append({"value": subvalue})
         field_values = self.dedupe_values(field_values)
@@ -360,7 +361,7 @@ class SimpleField(WorkbenchField):
                         subvalue = int(subvalue)
                     if field_definitions[field_name][
                         "field_type"
-                    ] == "float" and value_is_numeric(subvalue, allow_decimals=True):
+                    ] == "float" and value_is_numeric(subvalue):
                         subvalue = float(subvalue)
                     entity_field_values.append({"value": subvalue})
             entity_field_values = self.dedupe_values(entity_field_values)
@@ -402,7 +403,7 @@ class SimpleField(WorkbenchField):
                         subvalue = int(subvalue)
                     if field_definitions[field_name][
                         "field_type"
-                    ] == "float" and value_is_numeric(subvalue, allow_decimals=True):
+                    ] == "float" and value_is_numeric(subvalue):
                         subvalue = float(subvalue)
                     field_values.append({"value": subvalue})
             field_values = self.dedupe_values(field_values)
@@ -465,7 +466,7 @@ class SimpleField(WorkbenchField):
         elif field_definitions[field_name]["field_type"] in ["decimal", "float"]:
             valid_values = list()
             for subvalue in values:
-                if value_is_numeric(subvalue, allow_decimals=True) is True:
+                if value_is_numeric(subvalue) is True:
                     valid_values.append(subvalue)
                 else:
                     message = (
@@ -1125,7 +1126,7 @@ class EntityReferenceField(WorkbenchField):
                     subvalues.append(str(subvalue["target_id"]))
             elif subvalue["target_type"] == "node":
                 # Output node IDs.
-                if ping_node(ctx["config"], subvalue["target_id"]) is True:
+                if ping_node(ctx, subvalue["target_id"]) is True:
                     subvalues.append(str(subvalue["target_id"]))
             else:
                 # Fallback for any other entity type.
@@ -1768,7 +1769,7 @@ class EntityReferenceRevisionsField(WorkbenchField):
 
         if not self.paragraph_field_definitions.get(paragraph_type):
             self.paragraph_field_definitions[paragraph_type] = get_field_definitions(
-                ctx["config"], "paragraph", paragraph_type
+                ctx, "paragraph", paragraph_type
             )
 
         reference_revisions = []
@@ -1933,7 +1934,7 @@ class EntityReferenceRevisionsField(WorkbenchField):
             return json.dumps(field_data)
         if not self.paragraph_field_definitions.get(paragraph_type):
             self.paragraph_field_definitions[paragraph_type] = get_field_definitions(
-                ctx["config"], "paragraph", paragraph_type
+                ctx, "paragraph", paragraph_type
             )
 
         subvalues = list()
@@ -2164,200 +2165,6 @@ def serialize_field_json(
     return csv_field_data
 
 
-def parse_field_definition(
-    config: dict, fields: dict, entity_type: str, bundle_type: str
-) -> dict:
-    """Parse a single field's definition into a more digestible format.
-    Parameters
-    :param config: dict - The configuration settings defined by workbench_config.get_config().
-    :param fields: dict - The field names and information or just names. From get_entity_fields().
-    :param entity_type: string - One of 'node', 'media', 'taxonomy_term', or 'paragraph'.
-    :param bundle_type: string - The bundle type of the entity.
-    :return: dict - A dictionary with the field's properties in a more digestible format.
-    """
-    field_definitions = {}
-    for fieldname, field_info in fields.items():
-        if integration_supports_field_bundle(config):
-            field_config = field_info["config"]
-            field_storage_config = field_info["storage_config"]
-        else:
-            raw_field_config = get_entity_field_config(
-                config, fieldname, entity_type, bundle_type
-            )
-            field_config = json.loads(raw_field_config)
-            raw_field_storage = get_entity_field_storage(config, fieldname, entity_type)
-            field_storage_config = json.loads(raw_field_storage)
-        # Currently skip all base fields as they screw up required field checks.
-        if (
-            "is_base_field" in field_config.keys()
-            and field_config["is_base_field"] is True
-        ):
-            continue
-        field_definitions[fieldname] = {}
-        field_definition = {"entity_type": field_config["entity_type"]}
-
-        if field_config["entity_type"] == "media":
-            field_definition["media_type"] = field_config["bundle"]
-
-        field_definition["required"] = field_config["required"]
-        field_definition["label"] = field_config["label"]
-
-        if "dependencies" in field_config and "config" in field_config["dependencies"]:
-            # Base fields tend to lack the dependencies key.
-            vocabularies = [
-                x.replace("taxonomy.vocabulary.", "")
-                for x in field_config["dependencies"]["config"]
-                if x.startswith("taxonomy.vocabulary.")
-            ]
-            if len(vocabularies) > 0:
-                field_definition["vocabularies"] = vocabularies
-
-        # Reference 'handler' could be nothing, 'default:taxonomy_term' (or some other entity type), or 'views'.
-        if "handler" in field_config["settings"]:
-            field_definition["handler"] = field_config["settings"]["handler"]
-        else:
-            field_definition["handler"] = None
-
-        if "handler_settings" in field_config["settings"]:
-            field_definition["handler_settings"] = field_config["settings"][
-                "handler_settings"
-            ]
-        else:
-            field_definition["handler_settings"] = None
-
-        if entity_type == "media":
-            if "file_extensions" in field_config["settings"]:
-                field_definition["file_extensions"] = field_config["settings"][
-                    "file_extensions"
-                ]
-
-        field_definition["field_type"] = field_storage_config["type"]
-        field_definition["cardinality"] = field_storage_config["cardinality"]
-
-        if "max_length" in field_storage_config["settings"]:
-            field_definition["max_length"] = field_storage_config["settings"][
-                "max_length"
-            ]
-        else:
-            field_definition["max_length"] = None
-
-        if "target_type" in field_storage_config["settings"]:
-            field_definition["target_type"] = field_storage_config["settings"][
-                "target_type"
-            ]
-        else:
-            field_definition["target_type"] = None
-
-        if (
-            field_storage_config["type"] == "typed_relation"
-            and "rel_types" in field_config["settings"]
-        ):
-            field_definition["typed_relations"] = field_config["settings"]["rel_types"]
-
-        if "authority_sources" in field_config["settings"]:
-            field_definition["authority_sources"] = list(
-                field_config["settings"]["authority_sources"].keys()
-            )
-        else:
-            field_definition["authority_sources"] = None
-
-        if "allowed_values" in field_storage_config["settings"]:
-            field_definition["allowed_values"] = list(
-                field_storage_config["settings"]["allowed_values"].keys()
-            )
-        else:
-            field_definition["allowed_values"] = None
-
-        if field_config["field_type"].startswith("text"):
-            field_definition["formatted_text"] = True
-        else:
-            field_definition["formatted_text"] = False
-        field_definitions[fieldname] = field_definition
-
-    return field_definitions
-
-
-def cache_key(*args):
-    """Custom cache key function for get_field_definitions.
-    We want to cache field definitions by entity type and bundle, but because the bundle_type is not required means we
-    need to handle getting the content_type config key to construct the cache key.
-    Parameters
-    :param args: The arguments passed to get_field_definitions, which are config, entity_type, and optionally bundle_type.
-    Returns
-    :return: A cache key string constructed from the entity type and bundle type (or content type for nodes).
-    """
-    if len(args) <= 1:
-        raise ValueError(
-            "cache_key function requires at least 2 arguments to construct a cache key."
-        )
-    elif len(args) < 3 and args[1] == "node":
-        return hashkey(args[1], args[0]["content_type"])
-    else:
-        return hashkey(args[1], args[2])
-
-
-@cached(cache=LFUCache(maxsize=128), key=cache_key)
-def get_field_definitions(
-    config: dict, entity_type: str, bundle_type: str = None
-) -> dict:
-    """Get field definitions from Drupal.
-
-    Parameters
-    ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
-    entity_type : string
-        One of 'node', 'media', 'taxonomy_term', or 'paragraph'.
-    bundle_type : string, optional
-        None for nodes (the content type can optionally be gotten from config),
-        the vocabulary name, or the media type (image', 'document', 'audio',
-        'video', 'file', etc.).
-    Returns
-    -------
-    dict
-        A dictionary with field names as keys and values arrays containing
-        field config data. Config data varies slightly by entity type.
-    """
-    if entity_type == "node":
-        if bundle_type is None:
-            bundle_type = config["content_type"]
-        max_length = int(config["max_node_title_length"])
-        label = "Title"
-        field_key = "title"
-
-    elif entity_type == "taxonomy_term":
-        max_length = 255
-        label = "Name"
-        field_key = "term_name"
-
-    elif entity_type == "media":
-        max_length = 255
-        label = "Name"
-        field_key = "name"
-
-    fields = get_entity_fields(config, entity_type, bundle_type)
-    field_definitions = parse_field_definition(
-        config, fields, entity_type, bundle_type
-    )
-
-    if entity_type != "paragraph":
-        # Paragraphs don't seem to need this field defined.
-        field_definitions[field_key] = {
-            "entity_type": entity_type,
-            "required": True,
-            "label": label,
-            "field_type": "string",
-            "cardinality": 1,
-            "max_length": max_length,
-            "target_type": None,
-            "handler": None,
-            "handler_settings": None,
-        }
-
-
-    return field_definitions
-
-
 def get_required_bundle_fields(
     config: dict, entity_type: str, bundle_type: str
 ) -> list:
@@ -2392,3 +2199,372 @@ def get_required_bundle_fields(
     return required_drupal_fields
 
 
+def prepare_term_id(
+    config: dict, vocab_ids: Union[list, bool], field_name: str, term: str
+) -> Union[str, None]:
+    """Checks to see if 'term' is numeric (i.e., a term ID) and if it is, returns it as
+    is. If it's not (i.e., it's a string term name) it looks for the term name in the
+    referenced vocabulary and returns its term ID if the term exists, and if it doesn't
+    exist, creates the term and returns the new term ID.
+    Parameters
+    ----------
+    config : dict
+        The configuration settings defined by workbench_config.get_config().
+    vocab_ids: list|boolean
+        The vocabulary IDs associated with the field handling code calling this function.
+    field_name: string
+        The field's machine name.
+    term: string
+        The term name from CSV.
+    Returns
+    -------
+    int|None
+        The term ID, existing or newly created. None if there are no vocabularies
+        associated with the field identified in field_name (which is the case with
+        "Filter by an entity reference view" reference type fields)or if the vocab
+        ID is otherwise unknown.
+    """
+    term = str(term)
+    term = term.strip()
+    if value_is_numeric(term) and field_name not in config["columns_with_term_names"]:
+        return term
+    entity_reference_view_endpoints = config["entity_reference_view_endpoints"] if "entity_reference_view_endpoints" in config else {}
+    if not entity_reference_view_endpoints and vocab_ids is False:
+        return None
+    # Special case: if the term starts with 'http', assume it's a Linked Data URI
+    # and get its term ID from the URI.
+    elif term.startswith("http"):
+        # Note: get_term_id_from_uri() will return False if the URI doesn't match a term.
+        tid_from_uri = get_term_id_from_uri(config, term)
+        if value_is_numeric(tid_from_uri):
+            return str(tid_from_uri)
+    else:
+        if entity_reference_view_endpoints.get(field_name, False):
+            headers = {"Content-Type": "application/json"}
+            endpoint = entity_reference_view_endpoints.get(field_name, False)
+            if ":" in term:
+                [tentative_vocab_id, term_name] = term.split(":", maxsplit=1)
+                tentative_vocab_id = tentative_vocab_id.strip()
+                term_name = term_name.strip()
+                response = issue_request(
+                    config,
+                    "GET",
+                    endpoint + "?name=" + term_name + "&vid=" + tentative_vocab_id,
+                    headers,
+                )
+                if response.status_code == 200:
+                    term_response_body = response.json()
+                    if term_response_body:
+                        return term_response_body[0]["tid"][0]["value"]
+                    tid = find_or_create_term(config, tentative_vocab_id, term_name)
+                    return tid
+                else:
+                    logging.warning(
+                        "Term '%s' not found, HTTP response code was %s.",
+                        term,
+                        response.status_code,
+                    )
+                    return None
+            else:
+                response = issue_request(
+                    config, "GET", endpoint + "?name=" + term, headers
+                )
+                if response.status_code == 200:
+                    term_response_body = response.json()
+                    if term_response_body:
+                        return term_response_body[0]["tid"][0]["value"]
+                    logging.warning(
+                        "Term '%s' not found. Cannot create it using entity_reference_view_endpoints without a provided vocabulary.",
+                        term,
+                    )
+                    return None
+                else:
+                    logging.warning(
+                        "Term '%s' not found, HTTP response code was %s.",
+                        term,
+                        response.status_code,
+                    )
+                    return None
+        elif len(vocab_ids) == 1:
+            # A namespace is not needed but it might be present. If there is,
+            # since this vocabulary is the only one linked to its field,
+            # we remove it before sending it to create_term().
+            namespaced = re.search(":", term)
+            if namespaced:
+                [vocab_id, term_name] = term.split(":", maxsplit=1)
+                if vocab_id == vocab_ids[0]:
+                    tid = find_or_create_term(config, vocab_id.strip(), term_name.strip())
+                    return tid
+                else:
+                    tid = find_or_create_term(config, vocab_ids[0].strip(), term.strip())
+                    return tid
+            else:
+                tid = find_or_create_term(config, vocab_ids[0].strip(), term.strip())
+                return tid
+        else:
+            # Term names used in multi-taxonomy fields. They need to be namespaced with
+            # the taxonomy ID.
+            #
+            # If the field has more than one vocabulary linked to it, we don't know which
+            # vocabulary the user wants a new term to be added to, and if the term name is
+            # already used in any of the taxonomies linked to this field, we also don't know
+            # which vocabulary to look for it in to get its term ID. Therefore, we always need
+            # to namespace term names if they are used in multi-taxonomy fields.
+            #
+            # Split the namespace/vocab ID from the term name on ':'.
+            if ":" in term:
+                [tentative_vocab_id, term_name] = term.split(":", maxsplit=1)
+                for vocab_id in vocab_ids:
+                    if tentative_vocab_id == vocab_id:
+                        tid = find_or_create_term(config, vocab_id.strip(), term_name.strip())
+                        return tid
+            else:
+                if isinstance(vocab_ids, str):
+                    tid = find_or_create_term(config, vocab_ids.strip(), term.strip())
+                    return tid
+
+                message = f"Because The field '{field_name}' allows more than one vocabulary the term '{term}' must be namespaced."
+                message = (
+                    message
+                    + "See documentation at https://mjordan.github.io/islandora_workbench_docs/fields/#using-term-names-in-multi-vocabulary-fields"
+                )
+                logging.error(message)
+                sys.exit("Error: " + message)
+
+    # Explicitly return None if hasn't returned from one of the conditions above, e.g. if
+    # the term name contains a colon and it wasn't namespaced with a valid vocabulary ID.
+    return None
+
+
+def ping_term(config: dict, term_id: str) -> bool:
+    """Ping the term to see if it exists.
+
+    Parameters
+    ----------
+    config : dict
+        The configuration settings defined by workbench_config.get_config().
+    term_id : str
+        The string with the term ID being pinged.
+    Returns
+    -------
+    boolean
+        Returns True if HTTP status code returned is 200, if not False is returned.
+    """
+
+    url = config["host"] + "/taxonomy/term/" + str(term_id).strip() + "?_format=json"
+    response = issue_request(config, "GET", url)
+    if response.status_code == 200:
+        return True
+    else:
+        logging.warning(
+            "Term ping (GET) on %s returned a %s status code.",
+            url,
+            response.status_code,
+        )
+        return False
+
+
+def find_or_create_term(
+    ctx: dict, vocab_id: str, term_name: str, term_csv_row: Union[dict, None] = None, log_term_create: bool = True
+) -> Union[str, Literal[False]]:
+    """Adds a term to the target vocabulary. Returns the new term's ID
+    if successful (or if the term already exists) or False if not.
+    Parameters
+        ----------
+        ctx: dict
+            The context dictionary containing the configuration and other relevant data.
+        vocab_id: string
+            The vocabulary ID.
+        term_name: string
+            The term name from CSV.
+        term_csv_row: dict|None
+            ECSV row containing term field data. Only present if we are creating
+            complex or child terms, not present for simple terms.
+        log_term_create: boolean
+            Whether to log the creation of a new term. Default is True.
+        Returns
+        -------
+        string|False
+            The term ID, or False if the term was not created.
+    """
+    # Check to see if term exists; if so, return its ID, if not, proceed to create it.
+    tid = find_term_in_vocab(ctx["config"], vocab_id, term_name)
+    if value_is_numeric(tid):
+        if log_term_create:
+            ctx["log"].info(
+                f'Term "{term_name}" (term ID {tid}) already exists in vocabulary "{vocab_id}".'
+            )
+        return tid
+
+    if vocab_id in ctx["config"]["protected_vocabularies"]:
+        ctx["log"].warning(
+            f'Term "{term_name}" is not in its designated vocabulary ({vocab_id}) and will not be added since the vocabulary is registered in the "protected_vocabularies" config setting.'
+        )
+        return False
+
+    if ctx["config"]["allow_adding_terms"] is False:
+        ctx["log"].warning(
+            f'Term "{term_name}" does not exist in the vocabulary "{vocab_id}". To create new taxonomy terms, you must add "allow_adding_terms: true" to your configuration file.'
+        )
+        return False
+
+    if len(term_name) > 255:
+        truncated_term_name = term_name[:255]
+        message = f'Term "{term_name}" provided in the CSV data exceeds Drupal\'s maximum length of 255 characters.' \
+            + f' It has been truncated to "{truncated_term_name}".'
+        ctx["log"].info(message)
+        term_name = truncated_term_name
+
+    term_field_data = get_term_field_data(ctx["config"], vocab_id, term_name, term_csv_row)
+    if term_field_data is False:
+        # @todo: Failure details should be logged in get_term_field_data().
+        ctx["log"].warning(f'Unable to create term "{term_name}" because Workbench could not get term field data.')
+        return False
+
+    # Common values for all terms, simple and complex.
+    term = {
+        "vid": [{"target_id": str(vocab_id), "target_type": "taxonomy_vocabulary"}],
+        "name": [{"value": term_name}],
+    }
+
+    term.update(term_field_data)
+    return send_to_term_endpoint(ctx["config"], term)
+
+
+def get_term_field_data(
+    ctx: dict, vocab_id: str, term_name: str, term_csv_row: Union[dict, None]
+) -> Union[dict, bool]:
+    """Assemble the dict that will be added to the 'term' dict in create_term(). status, description,
+    weight, parent, default_langcode, path fields are added here, even for simple term_name-only
+    terms. Check the vocabulary CSV file to see if there is a corresponding row. If the vocabulary
+    has any required fields, and any of them are absent, return False.
+    Parameters
+        ----------
+        ctx : dict
+            The context dictionary containing configuration, logging and other relevant information.
+        vocab_id: string
+            The vocabulary ID.
+        term_name: string
+            The term name from CSV. (Not used in this function)
+        term_csv_row: Union[dict, None]
+            ECSV row containing term field data.
+        Returns
+        -------
+        dict|boolean
+            The dict containing the term field data, or False if this is not possible.
+            @note: reason why creating JSON is not possible should be logged in this function.
+    """
+    if (
+        term_csv_row is not None
+        and "published" in term_csv_row.keys()
+        and len(term_csv_row["published"]) > 0
+    ):
+        published_status = term_csv_row["published"]
+    else:
+        published_status = True
+
+    # 'vid' and 'name' are added in create_term().
+    term_field_data = {
+        "status": [{"value": published_status}],
+        "description": [{"value": "", "format": None}],
+        "weight": [{"value": 0}],
+        "parent": [{"target_type": "taxonomy_term", "target_id": None}],
+        "default_langcode": [{"value": True}],
+        "path": [{"alias": None, "pid": None, "langcode": "en"}],
+    }
+
+    # We're creating a simple term, with only a term name.
+    if term_csv_row is None:
+        return term_field_data
+    # We're creating a complex term, with extra fields.
+    else:
+        # Importing the workbench_fields module at the top of this module with the
+        # rest of the imports causes a circular import exception, so we do it here.
+        vocab_field_definitions = get_field_definitions(
+            ctx, "taxonomy_term", vocab_id.strip()
+        )
+
+        # Build the JSON from the CSV row and create the term.
+        vocab_csv_column_headers = term_csv_row.keys()
+        for field_name in vocab_csv_column_headers:
+            # term_name is the "id" field in the vocabulary CSV and not a field in the term JSON, so skip it.
+            if field_name == "term_name":
+                continue
+
+            # "published" is a reserved column name in the vocabulary CSV and not a field in the term JSON, so skip it.
+            if field_name == "published":
+                continue
+
+            # 'parent' field is present and not empty, so we need to look up the parent term. All terms
+            # that are parents will have already been created back in workbench.create_terms() as long as
+            # they preceded the children. If they come after the children in the CSV, we create the child
+            # term anyway but log that the parent could not be found.
+            if "parent" in term_csv_row and len(term_csv_row["parent"].strip()) != 0:
+                parent_tid = find_term_in_vocab(
+                    ctx["config"], vocab_id, term_csv_row["parent"]
+                )
+                if value_is_numeric(parent_tid):
+                    term_field_data["parent"][0]["target_id"] = str(parent_tid)
+                else:
+                    # Create the term, but log that its parent could not be found.
+                    message = (
+                        'Term "'
+                        + term_csv_row["term_name"]
+                        + '" added to vocabulary "'
+                        + vocab_id
+                        + '", but without its parent "'
+                        + term_csv_row["parent"]
+                        + "\", which isn't present in that vocabulary (possibly hasn't been create yet?)."
+                    )
+                    logging.warning(message)
+
+            # 'parent' is not a field added to the term JSON in the field handlers, so skip it.
+            if field_name == "parent":
+                continue
+
+            # Set 'description' and 'weight' JSON values if there are corresponding columns in the CSV.
+            if "weight" in term_csv_row and len(term_csv_row["weight"].strip()) != 0:
+                if value_is_numeric(term_csv_row["weight"]):
+                    term_field_data["weight"][0]["value"] = str(term_csv_row["weight"])
+                else:
+                    # Create the term, but log that its weight could not be populated.
+                    message = (
+                        'Term "'
+                        + term_csv_row["term_name"]
+                        + '" added to vocabulary "'
+                        + vocab_id
+                        + '", but without its weight "'
+                        + term_csv_row["weight"]
+                        + '", which must be an integer.'
+                    )
+                    logging.warning(message)
+
+            # 'weight' is not a field added to the term JSON in the field handlers, so skip it.
+            if field_name == "weight":
+                continue
+
+            if (
+                "description" in term_csv_row
+                and len(term_csv_row["description"].strip()) != 0
+            ):
+                term_field_data["description"][0]["value"] = term_csv_row["description"]
+
+            # 'description' is not a field added to the term JSON in the field handlers, so skip it.
+            if field_name == "description":
+                continue
+
+            # Assemble Drupal field structures from CSV data. If new field types are added to
+            # fields.py, they need to be registered in the following if/elif/else block.
+
+            field = WorkbenchFieldFactory.get_field_handler(
+                vocab_field_definitions[field_name]["field_type"]
+            )
+            term_field_data = field.create(
+                ctx,
+                vocab_field_definitions,
+                term_field_data,
+                term_csv_row,
+                field_name,
+            )
+
+        return term_field_data

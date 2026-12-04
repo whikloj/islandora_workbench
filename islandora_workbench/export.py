@@ -1,15 +1,30 @@
-from islandora_workbench.drupal.client import ping_node, download_file_from_drupal
+import collections
+import csv
+import datetime
+import json
+import logging
+import os
+
+from islandora_workbench.drupal.client import ping_view_endpoint
+from islandora_workbench.drupal.field_definitions import get_field_definitions
+from islandora_workbench.drupal.file import download_file_from_drupal
+from islandora_workbench.drupal.utils import issue_request, get_media_list
+from islandora_workbench.drupal.fields import serialize_field_json
 from islandora_workbench.drupal.media import get_media_file_url
+from islandora_workbench.drupal.node import get_nid_from_url_alias, get_node_field_values, ping_node
+from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.external_scripts import execute_entity_post_task_script
-from workbench_utils import *
 from progress_bar import InitBar
+
+from islandora_workbench.utils import value_is_numeric
 
 
 class WorkbenchExportBase:
-    def __init__(self, config, args=None):
-        self.config = config
-        self.args = args
-        self.field_definitions = get_field_definitions(config, "node")
+    def __init__(self, ctx: dict, args=None):
+        self.context = ctx
+        self.config = ctx["config"]
+        self.log = ctx["log"]
+        self.field_definitions = get_field_definitions(ctx["config"], "node", ctx["config"]["content_type"], ctx["config"]["max_node_title_length"])
         self.required_fields = [
             "created",
             "changed",
@@ -20,13 +35,13 @@ class WorkbenchExportBase:
             "node_id",
         ]
         self.seen_nids = set()
-        self.pbar = InitBar() if config.get("progress_bar") else None
+        self.pbar = InitBar() if self.config.get("progress_bar") else None
 
     @staticmethod
-    def deduplicate_list(input_list):
+    def deduplicate_list(input_list: list) -> list:
         """Remove duplicates while preserving order."""
-        seen = set()
-        return [x for x in input_list if not (x in seen or seen.add(x))]
+        seen = set(input_list)
+        return [x for x in seen]
 
     def initialize_csv_writer(self, csv_file, field_names, export_mode=False):
         """Initialize CSV writer with optional metadata rows for export mode."""
@@ -40,45 +55,40 @@ class WorkbenchExportBase:
 
     def _write_metadata_rows(self, writer, field_names):
         """Write field labels and cardinality rows for export mode."""
-        field_labels = collections.OrderedDict()
+        label_map = {
+            "REMOVE THIS COLUMN (KEEP THIS ROW)": "LABEL (REMOVE THIS ROW)",
+            "node_id": "Node ID",
+            "created": "Created",
+            "changed": "Changed",
+            "uid": "User ID",
+            "uuid": "UUID",
+            "langcode": "Drupal language code",
+            "url_alias": "URL alias",
+        }
+        field_labels = {}
         for field_name in field_names:
             if (
                 field_name in self.field_definitions
                 and self.field_definitions[field_name]["label"] != ""
             ):
                 field_labels[field_name] = self.field_definitions[field_name]["label"]
-            elif field_name == "REMOVE THIS COLUMN (KEEP THIS ROW)":
-                field_labels[field_name] = "LABEL (REMOVE THIS ROW)"
-            elif field_name == "node_id":
-                field_labels[field_name] = "Node ID"
-            elif field_name == "created":
-                field_labels[field_name] = "Created"
-            elif field_name == "changed":
-                field_labels[field_name] = "Changed"
-            elif field_name == "uid":
-                field_labels[field_name] = "User ID"
-            elif field_name == "uuid":
-                field_labels[field_name] = "UUID"
-            elif field_name == "langcode":
-                field_labels[field_name] = "Drupal language code"
-            elif field_name == "url_alias":
-                field_labels[field_name] = "URL alias"
+            elif field_name in label_map.keys():
+                field_labels[field_name] = label_map[field_name]
             else:
                 field_labels[field_name] = ""
         writer.writerow(field_labels)
 
-        cardinality = collections.OrderedDict()
-        cardinality["REMOVE THIS COLUMN (KEEP THIS ROW)"] = (
-            "NUMBER OF VALUES ALLOWED (REMOVE THIS ROW)"
-        )
-        cardinality["node_id"] = "1"
-        cardinality["uuid"] = "1"
-        cardinality["uid"] = "1"
-        cardinality["langcode"] = "1"
-        cardinality["created"] = "1"
-        cardinality["changed"] = "1"
-        cardinality["title"] = "1"
-        cardinality["url_alias"] = "1"
+        cardinality = {
+            "REMOVE THIS COLUMN (KEEP THIS ROW)": "NUMBER OF VALUES ALLOWED (REMOVE THIS ROW)",
+            "node_id": "1",
+            "uuid": "1",
+            "uid": "1",
+            "langcode": "1",
+            "created": "1",
+            "changed": "1",
+            "title": "1",
+            "url_alias": "1",
+        }
 
         for field_name in self.field_definitions:
             if field_name in field_names:
@@ -124,7 +134,7 @@ class WorkbenchExportBase:
             and row_count is not None
             and total_rows is not None
         ):
-            self.pbar(get_percentage(row_count, total_rows))
+            self.pbar.updateAmount((row_count / total_rows * 100))
         else:
             logging_level = logging.getLevelName(level)
             if logging_level == "INFO":
@@ -160,7 +170,7 @@ class WorkbenchExportBase:
             return node["nid"][0]["value"]
         except (KeyError, IndexError):
             message = "Skipping node with missing/invalid NID"
-            self.log_progress(message, level=logging.WARNING)
+            self.log.warning(message)
             return None
 
     def validate_content_type(self, node, nid):
@@ -175,7 +185,7 @@ class WorkbenchExportBase:
                 f"Node {nid} not written to output CSV because its content type {node_type}"
                 + f' does not match the "content_type" configuration setting.'
             )
-            self.log_progress(message, level=logging.ERROR)
+            self.log.error(message)
             return False
         return True
 
@@ -185,7 +195,7 @@ class WorkbenchExportBase:
             return json.loads(response.text)
         except json.decoder.JSONDecodeError as e:
             message = f"Failed to decode JSON: {str(e)}"
-            self.log_progress(message, level=logging.WARNING)
+            self.log.warning(message)
             return []
 
     def needs_file_column(self):
@@ -196,13 +206,10 @@ class WorkbenchExportBase:
 
     def get_additional_files_config(self):
         """Get additional files configuration as OrderedDict."""
+        additional_files = {}
         if "additional_files" not in self.config:
-            return collections.OrderedDict()
+            additional_files = self.config["additional_files"]
 
-        additional_files = collections.OrderedDict()
-        for entry in self.config["additional_files"]:
-            for col_name, media_use_uri in entry.items():
-                additional_files[col_name] = media_use_uri
         return additional_files
 
     def execute_post_export_script(self, response, node_json):
@@ -214,23 +221,21 @@ class WorkbenchExportBase:
                     post_task_return_code,
                 ) = execute_entity_post_task_script(
                     command,
-                    self.args.config,
+                    self.config["config_file"],
                     response.status_code,
                     node_json,
                 )
                 if post_task_return_code == 0:
-                    logging.info(
-                        "Post node export script " + command + " executed successfully."
-                    )
+                    self.log.info(f"Post node export script {command} executed successfully.")
                 else:
-                    logging.error("Post node export script " + command + " failed.")
+                    self.log.error(f"Post node export script {command} failed.")
 
 
 class CSVExporter(WorkbenchExportBase):
-    def __init__(self, config, args=None):
-        super().__init__(config, args)
-        reader = CsvReader(config)
-        self.csv_data = reader.get_csv_data()
+    def __init__(self, ctx: dict, args=None):
+        super().__init__(ctx)
+        if "csv" in ctx:
+            self.csv_reader = ctx["csv"]
         self.required_fields = [
             "created",
             "changed",
@@ -296,10 +301,10 @@ class CSVExporter(WorkbenchExportBase):
         if not value_is_numeric(node_id):
             node_id = get_nid_from_url_alias(self.config, node_id)
 
-        if not ping_node(self.config, node_id):
-            self.log_progress(
+        if not ping_node(self.context, node_id):
+            self.log.warning(
                 f"Node {node_id} not found/accessible, skipping export.",
-                level=logging.WARNING,
+                log_only=self.config.get("progress_bar", False)
             )
             return None
 
@@ -307,21 +312,20 @@ class CSVExporter(WorkbenchExportBase):
 
     def fetch_node_json(self, node_id):
         """Fetch node JSON from Drupal."""
-        url = f"{self.config['host']}/node/{node_id}?_format=json"
-        response = issue_request(self.config, "GET", url)
 
-        if response.status_code != 200:
-            self.log_progress(
-                f"Error retrieving node {node_id}: HTTP {response.status_code}",
-                level=logging.WARNING,
+        response = get_node_field_values(self.context, node_id)
+        if not response["success"]:
+            self.log.warning(
+                f"Error retrieving node {node_id}: HTTP {response['status_code']}",
+                log_only=self.config.get("progress_bar", False)
             )
             return None
 
-        return json.loads(response.text)
+        return response["response_body"]
 
     def process_node_fields_to_row(self, node_json, field_names):
         """Process node fields into a dictionary for CSV output."""
-        row = collections.OrderedDict()
+        row = dict()
         nid = self.extract_node_id(node_json)
 
         if not nid:
@@ -338,15 +342,15 @@ class CSVExporter(WorkbenchExportBase):
 
         # Process fields
         for field in field_names:
-            if field.startswith("field_") and field in node_json:
+            if field.startswith("field_") and field in node_json.keys():
                 try:
                     row[field] = serialize_field_json(
                         self.config, self.field_definitions, field, node_json[field]
                     )
                 except Exception as e:
-                    self.log_progress(
+                    self.log.error(
                         f"Error serializing {field} for node {nid}: {str(e)}",
-                        level=logging.ERROR,
+                        log_only=self.config.get("progress_bar", False),
                     )
                     row[field] = "SERIALIZATION_ERROR"
 
@@ -387,14 +391,9 @@ class CSVExporter(WorkbenchExportBase):
 
     def _process_nodes(self, writer, field_names):
         """Process all nodes for CSV export."""
-        csv_data_list = list(self.csv_data)
         row_count = 0
 
-        for row in csv_data_list:
-            # Delete expired items from request_cache before processing a row.
-            if self.config["enable_http_cache"]:
-                requests_cache.delete(expired=True)
-
+        for row in self.csv_reader.rows():
             node_id = self.validate_and_get_node_id(row)
             if not node_id:
                 continue
@@ -410,17 +409,15 @@ class CSVExporter(WorkbenchExportBase):
             writer.writerow(output_row)
             suffix = self.row_log_suffix(row)
 
-            self.log_progress(
+            self.log.info(
                 f'Exporting data{suffix} for node {node_id} "{output_row["title"]}."',
-                row_count,
-                len(csv_data_list),
             )
             row_count += 1
 
 
 class ViewExporter(WorkbenchExportBase):
-    def __init__(self, config, args):
-        super().__init__(config, args)
+    def __init__(self, ctx: dict):
+        super().__init__(ctx)
         self.view_config = self.initialize_view_config()
 
     def setup_csv_output_path(self):
@@ -428,7 +425,7 @@ class ViewExporter(WorkbenchExportBase):
         if self.config["export_csv_file_path"]:
             return self.config["export_csv_file_path"]
 
-        config_base = os.path.basename(self.args.config).split(".")[0]
+        config_base = os.path.basename(self.config["config_file"]).split(".")[0]
         csv_path = os.path.join(
             self.config["input_dir"],
             f"{config_base}_view_export_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}.csv",
@@ -456,8 +453,8 @@ class ViewExporter(WorkbenchExportBase):
         status_code = ping_view_endpoint(self.config, self.view_config["initial_url"])
         if status_code != 200:
             message = f"Cannot access View at {self.view_config['initial_url']} (HTTP {status_code})."
-            self.log_progress(message, level=logging.ERROR)
-            sys.exit("Error: " + message + " See log for more information.")
+            self.log.error(message)
+            raise WorkbenchException(message)
 
     def prepare_headers(self):
         """Generate deduplicated list of CSV column headers."""
@@ -471,20 +468,13 @@ class ViewExporter(WorkbenchExportBase):
                 "uid",
                 "url_alias",
             ]
+            fields += [f for f in self.config["export_csv_field_list"] if f not in fields]
         else:
             fields = [
                 "node_id",
                 "title",
             ]
-
-        if self.config.get("export_csv_field_list"):
-            fields += [
-                f for f in self.config["export_csv_field_list"] if f not in fields
-            ]
-        else:
-            fields += [
-                f for f in self.field_definitions.keys() if f.startswith("field_")
-            ]
+            fields += [f for f in self.field_definitions.keys() if f.startswith("field_")]
 
         if self.needs_file_column():
             fields.append("file")
@@ -496,7 +486,7 @@ class ViewExporter(WorkbenchExportBase):
 
     def process_node_fields_to_row(self, node_json, field_names):
         """Process node fields into a dictionary for CSV output."""
-        row = collections.OrderedDict()
+        row = dict()
         nid = self.extract_node_id(node_json)
 
         if not nid:
@@ -525,9 +515,8 @@ class ViewExporter(WorkbenchExportBase):
                         self.config, self.field_definitions, field, node_json[field]
                     )
                 except Exception as e:
-                    self.log_progress(
+                    self.log.error(
                         f"Error serializing {field} for node {nid}: {str(e)}",
-                        level=logging.ERROR,
                     )
                     row[field] = "SERIALIZATION_ERROR"
 
@@ -567,18 +556,29 @@ class ViewExporter(WorkbenchExportBase):
 
         return csv_file_path
 
+    @staticmethod
+    def page_node_ids(nodes):
+        """List the node IDs on one page of View results, in order, without logging."""
+        nids = []
+        for node in nodes:
+            try:
+                nids.append(node["nid"][0]["value"])
+            except (KeyError, IndexError, TypeError):
+                nids.append(None)
+        return nids
+
     def _process_view_pages(self, writer, field_names):
         """Process paginated View results."""
         page = 0
+        previous_page_nids = None
 
         while True:
             current_url = f"{self.view_config['base_url']}?page={page}&{self.view_config['parameters']}"
             response = issue_request(self.config, "GET", current_url)
 
             if response.status_code != 200:
-                self.log_progress(
+                self.log.warning(
                     f"Skipping page {page} due to HTTP {response.status_code}",
-                    level=logging.WARNING,
                 )
                 page += 1
                 continue
@@ -587,9 +587,20 @@ class ViewExporter(WorkbenchExportBase):
             if not nodes:
                 break
 
+            # A View display without a pager, such as a REST export left at
+            # "Display a specified number of items", ignores ?page and returns
+            # the same nodes for every page, so no page is ever empty and the
+            # loop would never end. The same node IDs in any order count as a
+            # repeat: such a View whose sort has ties need not keep the order.
+            page_nids = collections.Counter(self.page_node_ids(nodes))
+            if page_nids == previous_page_nids:
+                self.log.warning(
+                    f"Stopped reading the View at page {page} because it returned the same " + f"{len(nodes)} node(s) as the page before it. The View display probably " + "has no pager, so it ignores ?page and only its first page of results " + "was exported.",
+                )
+                break
+            previous_page_nids = page_nids
+
             for node in nodes:
-                if self.config.get("enable_http_cache", False):
-                    requests_cache.delete(expired=True)
 
                 nid = self.extract_node_id(node)
                 if not nid or nid in self.seen_nids:
@@ -604,7 +615,7 @@ class ViewExporter(WorkbenchExportBase):
                     writer.writerow(row)
 
                     suffix = self.row_log_suffix(row)
-                    self.log_progress(f"Exported node{suffix} {nid}: {row['title']}")
+                    self.log.info(f"Exported node{suffix} {nid}: {row['title']}")
                     self.execute_post_export_script(response, json.dumps(node))
 
             page += 1

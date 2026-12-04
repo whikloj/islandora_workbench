@@ -2,16 +2,15 @@ import copy
 import json
 from typing import Union
 
-from islandora_workbench.drupal.fields import get_required_bundle_fields, WorkbenchFieldFactory, get_field_definitions
+from islandora_workbench.drupal.fields import get_required_bundle_fields, WorkbenchFieldFactory
 from islandora_workbench.exceptions import WorkbenchValidationException
-from islandora_workbench.tasks import register_task
 from islandora_workbench.tasks.base import Task
 from islandora_workbench.utils import value_is_numeric
-from workbench_utils import get_additional_files_config, patch_revision_log_message
 from islandora_workbench.external_scripts import execute_entity_post_task_script
 from islandora_workbench.data_io.csv.csv_process import preprocessor_scripts_csv_row
-from islandora_workbench.drupal.client import ping_node, get_entity_fields, is_revisions_enabled, create_url_alias
-from islandora_workbench.drupal.node import update_node, get_nid_from_url_alias
+from islandora_workbench.drupal.client import get_entity_fields, is_revisions_enabled, create_url_alias
+from islandora_workbench.drupal.field_definitions import get_field_definitions
+from islandora_workbench.drupal.node import update_node, get_nid_from_url_alias, ping_node
 from islandora_workbench.drupal.utils import validate_language_code
 from islandora_workbench.checks.validation import validate_url_aliases_action, \
     validate_geolocation_fields_action, validate_input_dir, validate_node_created_date_action, \
@@ -19,7 +18,6 @@ from islandora_workbench.checks.validation import validate_url_aliases_action, \
     validate_typed_relation_field_value_action, validate_media_track_value, validate_entity_reference_view_endpoints
 
 
-@register_task("update")
 class UpdateTask(Task):
 
     name = "update"
@@ -29,7 +27,7 @@ class UpdateTask(Task):
     def __init__(self, ctx: dict):
         super().__init__(ctx)
         self.field_configs["entity_fields"] = list(
-            get_entity_fields(self.ctx['config'], "node", self.ctx['config']["content_type"]).keys()
+            get_entity_fields(self.ctx, "node", self.ctx['config']["content_type"]).keys()
         )
         self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "node")
         if self.ctx['config']["id_field"] not in self.field_configs["entity_fields"]:
@@ -200,7 +198,7 @@ class UpdateTask(Task):
             if field_name in row and row[field_name].strip() != "":
                 try:
                     validate_typed_relation_field_value_action(
-                        self.ctx["config"], self.field_configs["entity_field_definitions"], field_name,
+                        self.ctx, self.field_configs["entity_field_definitions"], field_name,
                         row[field_name], row_number
                     )
                 except WorkbenchValidationException as e:
@@ -232,7 +230,7 @@ class UpdateTask(Task):
             for parent_nid in parent_nids:
                 if len(parent_nid) > 0:
                     if not ping_node(
-                            self.ctx["config"], parent_nid, warn=False
+                            self.ctx, parent_nid, warn=False
                     ):
                         log_message = ("The 'field_member_of' field in row with ID '" + row[
                             self.ctx["config"][
@@ -272,7 +270,7 @@ class UpdateTask(Task):
     def process_row(self, row: Union[dict, str], row_number: int):
 
         node_id_to_ping = copy.copy(row["node_id"])
-        node_ping_result = ping_node(self.ctx["config"], node_id_to_ping, "GET", True)
+        node_ping_result = ping_node(self.ctx, node_id_to_ping, "GET", True)
         if node_ping_result is False:
             if self.ctx["config"]["progress_bar"] is False:
                 self.ctx["log"].warning(
@@ -364,11 +362,11 @@ class UpdateTask(Task):
             if not value_is_numeric(row["node_id"]):
                 row["node_id"] = get_nid_from_url_alias(self.ctx["config"], row["node_id"])
 
-            node_headers = {"Content-Type": "application/json"}
             if "revision_log" in row.keys() and is_revisions_enabled(
                 self.ctx["config"], "node", self.ctx["config"]["content_type"]
             ):
-                node.update(patch_revision_log_message("node", row["revision_log"]))
+                revision_log_message = {"revision_log_message": [{"value": row["revision_log"]}]}
+                node.update(revision_log_message)
 
             node_response = update_node(self.ctx, row["node_id"], node)
             if node_response["status_code"] == 200:

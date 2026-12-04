@@ -272,6 +272,7 @@ class WorkbenchConfig:
             config["paged_content_page_content_type"] = config["content_type"]
 
         config["config_file"] = self.args.config
+        config["config_file_path"] = os.path.abspath(self.args.config)
 
         _expanduser_keys = [
             "input_dir",
@@ -586,6 +587,7 @@ class WorkbenchConfig:
             "use_workbench_permissions": False,
             "show_shutdown_script_output": False,
             "show_bootstrap_script_output": False,
+            "reorder_rows": False,
         }
 
     # Tests validity and existence of configuration file path.
@@ -661,3 +663,7 @@ def do_overrides(ctx: dict, args: argparse.Namespace):
         ctx["config"]["recovery_mode_starting_from_node_id"] = args.recovery_mode_starting_from_node_id
     if args.skip_user_prompts:
         ctx["config"]["skip_user_prompts"] = True
+    if args.quick_delete_node is not None:
+        ctx["config"]["quick_delete_node_id"] = args.quick_delete_node
+    if args.quick_delete_media is not None:
+        ctx["config"]["quick_delete_media_id"] = args.quick_delete_media

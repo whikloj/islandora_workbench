@@ -8,15 +8,11 @@ from csv import DictReader
 import csv
 from typing import OrderedDict, Union
 
-import string
-import re
 import copy
 import logging
 import datetime
-import requests
 from requests.packages.urllib3.util.retry import Retry
 import collections
-import urllib.parse
 from ruamel.yaml import YAML
 import itertools
 import http.client
@@ -30,10 +26,9 @@ from islandora_workbench.data_io.csv.csv_cache import get_extracted_csv_file_pat
     get_csv_from_google_sheet
 from islandora_workbench.data_io.output_csv import write_to_output_csv
 from islandora_workbench.data_io.rollback import write_rollback_node_id
-from islandora_workbench.drupal.client import get_term_id_from_uri, get_mid_from_media_url_alias
 from islandora_workbench.drupal.media import get_node_media_ids
 from islandora_workbench.utils import value_is_numeric
-from islandora_workbench.utils import get_remote_file_extension, get_preprocessed_file_path
+from islandora_workbench.utils import get_remote_file_extension
 
 install()
 
@@ -58,291 +53,6 @@ file_fields = [
 commented_out_input_csv_rows_present = False
 # Hold the version number to avoid requesting it multiple times.
 workbench_integration_module_version = None
-
-
-def set_media_type(
-    config: dict, filepath: str, file_fieldname: str, csv_row: dict
-) -> str:
-    """Using either the 'media_type' or 'media_types_override' configuration
-    setting, determine which media bundle type to use.
-
-    Parameters
-    ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
-    filepath: string
-        The value of the CSV 'file' column.
-    file_fieldname: string
-         The name of the CSV column containing the filename (usually 'file'). None if the file
-         isn't in a CSV field (e.g., when config['paged_content_from_directories'] or
-         config['paged_content_from_directories_parents_exist'] is True).
-    csv_row : dict
-         The CSV row for the current item.
-    Returns
-    -------
-    string
-        A string naming the configured media type, e.g. 'image'.
-    """
-    if "media_type" in config:
-        return config["media_type"]
-
-    if config["media_type_by_media_use"] and len(config["media_type_by_media_use"]) > 0 and "additional_files" in config and len(config["additional_files"]) > 0 and file_fieldname in config["additional_files"]:
-        additional_files = get_additional_files_config(config)
-        media_url = additional_files.get(file_fieldname, None)
-        if media_url is not None and media_url != "" and media_url in config["media_type_by_media_use"]:
-            return config["media_type_by_media_use"][media_url]
-
-    # Determine if the incoming filepath matches a registered eEmbed media type.
-    oembed_media_type = get_oembed_url_media_type(config, filepath)
-    if oembed_media_type is not None:
-        return oembed_media_type
-
-    if file_fieldname is not None and filepath.strip().startswith("http"):
-        preprocessed_file_path = get_preprocessed_file_path(
-            config, file_fieldname, csv_row
-        )
-        filename = preprocessed_file_path.split("/")[-1]
-        extension = filename.split(".")[-1]
-        extension_with_dot = "." + extension
-    else:
-        extension_with_dot = os.path.splitext(filepath)[-1]
-
-    extension = extension_with_dot[1:]
-    normalized_extension = extension.lower()
-    media_type = "file"
-    for types in config["media_types"]:
-        for typ, extensions in types.items():
-            if normalized_extension in extensions:
-                media_type = typ
-    if "media_types_override" in config:
-        for override in config["media_types_override"]:
-            for typ, extensions in override.items():
-                if normalized_extension in extensions:
-                    media_type = typ
-
-    # If extension isn't in one of the lists, default to 'file' bundle.
-    return media_type
-
-
-def get_oembed_url_media_type(config: dict, filepath: str) -> Union[str, None]:
-    """Since oEmbed remote media (e.g. remove video) don't have extensions, which we
-    use to detect the media type of local files, we use remote URL patterns to
-    detect if the value of the 'file' columns is an oEmbed media.
-
-    Parameters
-    ----------
-    config : dict
-       The configuration settings defined by workbench_config.get_config().
-    filepath: string
-       The value of the CSV 'file' column.
-    Returns
-    -------
-    mtype : str|None
-       A string naming the detected media type, e.g. 'remote_video', or None
-       if the filepath does not start with a configured provider URL.
-    """
-    for oembed_provider in config["oembed_providers"]:
-        for mtype, provider_urls in oembed_provider.items():
-            for provider_url in provider_urls:
-                if filepath.startswith(provider_url):
-                    return mtype
-
-    return None
-
-
-def get_oembed_media_types(config: dict) -> list:
-    """Get a list of the registered oEmbed media types from config.
-
-    Parameters
-    ----------
-    config : dict
-           The configuration settings defined by workbench_config.get_config().
-
-    Returns
-    -------
-    media_types : list
-        A list with the configured allowed oEmbed media type(s), e.g. ['remote_video'].
-    """
-
-    media_types = list()
-    for omt in config["oembed_providers"]:
-        keys = list(omt.keys())
-        media_types.append(keys[0])
-    return media_types
-
-
-def set_model_from_extension(file_name: str, config: dict) -> Union[None, str, dict]:
-    """Using configuration options, determine which Islandora Model value
-    to assign to nodes created from files. Options are either a single model
-    or a set of mappings from file extension to Islandora Model term ID.
-
-    Parameters
-    ----------
-    file_name : str
-        Filename that will be checked to determine Islandora Model value(s).
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
-
-
-    Returns
-    -------
-    None|str|dict
-        None is returned if 'task' is not set to 'create_from_files'.
-
-        str is returned if 'model' config value is set, a single model term ID is str returned.
-
-        dict is returned if 'models' config value is set, a dict with a mapping of URIs or Islandora Model term ID(s)
-        to file extension(s) is returned.
-        TODO: There is a possibility in "models" we miss the two return statements. There should be a default.
-    """
-    if config["task"] != "create_from_files":
-        return None
-
-    if "model" in config:
-        return config["model"]
-
-    extension_with_dot = os.path.splitext(file_name)[1]
-    extension = extension_with_dot[1:]
-    normalized_extension = extension.lower()
-    for model_tids in config["models"]:
-        for tid, extensions in model_tids.items():
-            if str(tid).startswith("http"):
-                tid = get_term_id_from_uri(config, tid)
-            if normalized_extension in extensions:
-                return tid
-            # If the file's extension is not listed in the config,
-            # We use the term ID that contains an empty extension.
-            if "" in extensions:
-                return tid
-
-
-def extract_media_id(config: dict, media_csv_row: dict) -> Union[str, None]:
-    """Extract the media entity's ID from the CSV row.
-
-    Parameters
-    ----------
-    config : dict
-        The global configuration object.
-    media_csv_row : OrderedDict
-        The CSV row containing the media entity's field names and values.
-
-    Returns
-    -------
-    str|None
-        The media entity's ID if it could be extracted from the CSV row and is valid, otherwise None.
-    """
-    if "media_id" not in media_csv_row:  # Media ID column is missing
-        logging.error("Media ID column missing in CSV file.")
-        return None
-
-    if not media_csv_row["media_id"]:  # Media ID column is present but empty
-        logging.error("Row with empty media_id column detected in CSV file.")
-        return None
-
-    # If media ID is not numeric, assume it is a media URL alias.
-    if not value_is_numeric(media_csv_row["media_id"]):
-        # Note that this function returns False if the media URL alias does not exist.
-        media_id = get_mid_from_media_url_alias(config, media_csv_row["media_id"])
-        # Media URL alias does not exist.
-        if media_id is False:
-            logging.error(
-                "Media URL alias %s does not exist.", media_csv_row["media_id"]
-            )
-            return None
-        else:
-            return str(media_id)
-    # If media ID is numeric, use it as is, if it is a valid media ID
-    else:
-        media_response_code = ping_media(config, media_csv_row["media_id"])
-        if media_response_code is not True:
-            logging.error("Media ID %s does not exist.", media_csv_row["media_id"])
-            return None
-        # If media ID exists, use it as is (since this is a string)
-        else:
-            return media_csv_row["media_id"]
-
-
-def ping_remote_file(config: dict, url: str) -> int:
-    """Ping remote file, but logging, exiting, etc. happens in caller, except on requests error.
-    Parameters
-    ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
-    url : str
-        URL of remote file to be pinged.
-    Returns
-    -------
-    int: Status code of the remote URL
-    """
-    headers = {"User-Agent": config["user_agent"]}
-    cookies = {config["remote_file_cookie_name"]: config["remote_file_cookie_value"]}
-
-    sections = urllib.parse.urlparse(url)
-    try:
-        response = requests.head(
-            url,
-            allow_redirects=True,
-            verify=config["secure_ssl_only"],
-            headers=headers,
-            cookies=cookies,
-        )
-        return response.status_code
-    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
-        message = (
-            "Workbench " + "timed out trying to reach "
-            if isinstance(error, requests.exceptions.Timeout)
-            else "cannot connect to "
-            + sections.netloc
-            + " while connecting to "
-            + url
-            + ". Please verify that URL and check your network connection."
-        )
-        logging.error(message)
-        logging.error(error)
-        sys.exit("Error: " + message)
-
-
-def get_registered_media_extensions(
-    config: dict, media_bundle: str, field_name_filter: Union[str, None] = None
-) -> dict:
-    """For the given media bundle, gets a list of file extensions registered in Drupal's
-    "Allowed file extensions" configuration for each field that has this setting.
-    """
-    """Parameters
-        ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
-        bundle_type : string
-            The (node) content type, the vocabulary name, or the media type (image',
-            'document', 'audio', 'video', 'file', etc.).
-        field_name_filter: string
-            If not None, filter the return value to just that field; if the field is
-            not a key in the return dict, return an empty dictionary.
-        Returns
-        -------
-        dict
-            A dictionary with one key per media bundle field name that has registered extensions.
-            Each key has as its value a list of file extensions, without leading periods,
-            registered for those fields in Drupal. All extensions are lower case.
-    """
-    registered_extensions = dict()
-    media_field_definitions = get_field_definitions(config, "media", media_bundle)
-    for field_name, field_def in media_field_definitions.items():
-        if "file_extensions" in field_def:
-            registered_extensions[field_name] = re.split(
-                r"\s+", field_def["file_extensions"]
-            )
-            for i in range(len(registered_extensions[field_name])):
-                registered_extensions[field_name][i] = registered_extensions[
-                    field_name
-                ][i].lower()
-
-    if field_name_filter is not None:
-        return {
-            k: v for k, v in registered_extensions.items() if k == field_name_filter
-        }
-    else:
-        return registered_extensions
 
 
 def check_input_for_create_from_files(config: dict, args: Namespace) -> None:
@@ -451,23 +161,6 @@ def get_target_ids(node_field_values):
     for target in node_field_values:
         target_ids.append(target["target_id"])
     return target_ids
-
-
-def get_additional_files_config(config: dict) -> dict:
-    """Converts values in 'additional_files' config setting to a simple
-    dictionary for easy access.
-    """
-    additional_files_entries = dict()
-    if "additional_files" in config and len(config["additional_files"]) > 0:
-        for additional_files_entry in config["additional_files"]:
-            for (
-                additional_file_field,
-                additional_file_media_use_tid,
-            ) in additional_files_entry.items():
-                additional_files_entries[additional_file_field] = (
-                    additional_file_media_use_tid
-                )
-    return additional_files_entries
 
 
 # TODO: this function and execute_bootstrap_script(), execute_shutdown_script(), execute_entity_post_task_script() are very similar.
@@ -1007,23 +700,6 @@ def get_csv_data(
     return preprocessed_csv_reader
 
 
-def get_field_vocabularies(
-    config: dict, field_definitions: dict, field_name: str
-) -> Union[list, bool]:
-    """Gets IDs of vocabularies linked from the current field (could be more than one).
-    Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
-    :param field_definitions: dict - The field definitions.
-    :param field_name: string - The field machine name.
-    :return: list|bool - The list of vocabulary IDs, or False if there are none.
-    """
-    if "vocabularies" in field_definitions[field_name]:
-        vocabularies = field_definitions[field_name]["vocabularies"]
-        return vocabularies
-    else:
-        return False
-
-
 def get_csv_id_to_node_id_map_allowed_hosts_sql(config: dict) -> str:
     """Derive a query snippet for SQL SELECT queries from values in the "csv_id_to_node_id_map_allowed_hosts" config
     setting. This snippet is inserted into queries against the CSV ID to node ID map to limit results to rows that
@@ -1325,28 +1001,6 @@ def get_csv_template(config: dict, args: Namespace):
     sys.exit()
 
 
-def get_page_title_from_template(config: dict, parent_title: str, weight: str) -> str:
-    """Generates a page title from a simple template.
-    Parameters
-        ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
-        parent_title : string
-            The parent node's title.
-        weight: string
-            The weight value for the given page.
-        Returns
-        -------
-        string
-            The output of the template.
-    """
-    page_title_template = string.Template(config["page_title_template"])
-    page_title = str(
-        page_title_template.substitute({"parent_title": parent_title, "weight": weight})
-    )
-    return page_title
-
-
 def csv_subset_warning(config: dict) -> None:
     """Create a message indicating that a subset of the input CSV data will be used,
     specific to the current configuration settings.
@@ -1486,69 +1140,6 @@ def log_json(source_data):
         logging.warning(
             f"Can't convert data to JSON, logging it instead. More info may be available in the previous log message. Data is: {source_data}"
         )
-
-
-def paged_content_ignore_file(config: dict, filename_to_check: str) -> bool:
-    """Checks to see if a given page filename matches an entry in the
-    paged_content_ignore_files config setting.
-    Params
-    ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
-        filename_to_check : string
-            The filename to check. Is lower-cased and stripped prior to the check.
-    Return
-    ------
-        bool
-            True if the file is to be ignored, False if the file is not be ignored.
-    """
-    # Normalize the incoming filename and paged_content_ignore_files entries.
-    filename_to_check_normalized = filename_to_check.lower().strip()
-    filters = copy.copy(config["paged_content_ignore_files"])
-    for i in range(len(filters)):
-        filters[i] = filters[i].lower().strip()
-
-    # * wildcard is the filename (e.g., ["*.db", "*.xml"]), so we can match on the extension with the wildcard filename.
-    # First, get a list of the *. patterns from configuration.
-    filename_is_wildcard_patterns = [fnp for fnp in filters if fnp.startswith("*.")]
-    # Then see if the filename_to_check ends with any of the extensions in those patterns.
-    extension_matches = any(
-        # Get rid of the leading * but keep the period.
-        filename_to_check_normalized.endswith(filename.lstrip("*"))
-        for filename in filename_is_wildcard_patterns
-    )
-    if extension_matches is True:
-        return True
-
-    # * wildcard is the extension (e.g., ["matchme.*", "imamatch.*"]), so we can match on the filename with the wildcard extension.
-    # First, get a list of the .* patterns from configuration.
-    extension_is_wildcard_patterns = [extp for extp in filters if extp.endswith(".*")]
-    # Then see if the filename_to_check starts with any of the filenames in those patterns.
-    filename_matches = any(
-        # Get rid of the trailing * but keep the period.
-        filename_to_check_normalized.startswith(filename.rstrip("*"))
-        for filename in extension_is_wildcard_patterns
-    )
-    if filename_matches is True:
-        return True
-
-    # Whole filenames with extensions.
-    if filename_to_check.strip().lower() in [
-        fn.strip().lower() for fn in config["paged_content_ignore_files"]
-    ]:
-        return True
-
-    return False
-
-
-def is_running_in_docker() -> bool:
-    """Assumes Dockerfile sets an environment variable ISLANDORA_WORKBENCH_IS_RUNNING_IN_DOCKER.
-    If that environment variable is not present, return False.
-    """
-    if "ISLANDORA_WORKBENCH_IS_RUNNING_IN_DOCKER" in os.environ:
-        return True
-    else:
-        return False
 
 
 def patch_revision_log_message(entity_type: str, revision_log_message: str) -> dict:

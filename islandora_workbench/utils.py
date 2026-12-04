@@ -1,22 +1,23 @@
+"""This file contains very low level utility functions. They are not specific to part of the codebase and should not
+depend on any other part of the codebase. They are used by many parts of the codebase and should be kept as generic as possible."""
+import collections
+import copy
 import hashlib
+import heapq
 import logging
 import mimetypes
 import os
 import re
-import shutil
 import string
 import subprocess
 import sys
 import urllib.parse
 import zipfile
-from pathlib import Path
-from typing import Union, OrderedDict, Any
+from typing import Union
 
 import requests
 import requests_cache
 
-from islandora_workbench.drupal.client import get_drupal_core_version, get_term_uri, get_all_representations_of_term
-from islandora_workbench.drupal.node import get_node_title_from_nid
 from islandora_workbench.exceptions import WorkbenchException
 
 
@@ -40,10 +41,14 @@ def file_is_utf8(file_path: str) -> bool:
         except UnicodeDecodeError:
             return False
 
-def execute_subprocess_script(config: dict, path_to_script: str,  **kwargs):
-    """Generalized function to execute a subprocess script with the given configuration and parameters."""
+def execute_subprocess_script(config: dict, path_to_script: str,  **kwargs) -> tuple:
+    """Generalized function to execute a subprocess script with the given configuration and parameters.
+    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param path_to_script: str - The absolute path to the script to execute.
+    :param kwargs: dict - Additional keyword arguments to pass to the script.
+    :return: tuple - The output of the script (stdout) and the script's return code.
+    """
     subdelimiter = config["subdelimiter"]
-    config_file_path = config["config_file_path"]
     *interpreter, script = path_to_script.split(" ")
     cmd = subprocess.Popen(
         [*interpreter, script, subdelimiter, *list(kwargs)], stdout=subprocess.PIPE, )
@@ -255,31 +260,6 @@ def prompt_user(ctx: dict):
             sys.exit("Exiting at user prompts.")
 
 
-def check_drupal_core_version(ctx: dict) -> None:
-    """Used during --check to verify if the minimum required Drupal version for workbench is being used.
-
-    Parameters
-    ----------
-    ctx : dict
-        The context dictionary containing the configuration settings.
-    Returns
-    -------
-    None
-    """
-    drupal_core_version = get_drupal_core_version(ctx)
-    if drupal_core_version is not False:
-        core_version_number = convert_semver_to_number(drupal_core_version)
-    else:
-        message = "Workbench cannot determine Drupal's version number."
-        ctx["log"].error(message)
-        raise WorkbenchException(f"Error: {message}")
-    if core_version_number < tuple([8, 6]):
-        message = (
-            f"Media creation in your version of Drupal ({drupal_core_version}) is less reliable than in Drupal 8.6 or higher."
-        )
-        ctx["log"].warning(message)
-
-
 def get_extension_from_mimetype(config: dict, mimetype: str) -> Union[bool, str]:
     """For a given MIME type, return the corresponding file extension. mimetypes.add_type()
     is not working, e.g. mimetypes.add_type('image/jpeg', '.jpg'). Maybe related to
@@ -316,31 +296,6 @@ def get_extension_from_mimetype(config: dict, mimetype: str) -> Union[bool, str]
         return map[mimetype]
     else:
         return mimetypes.guess_extension(mimetype)
-
-
-def service_file_present(config: dict, input_str: str) -> bool:
-    """Checks whether the input string contains the ServiceFile use term,
-    or its ID or URI.
-    Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
-    :param input_str: string - The input string to check.
-    :return: bool - True if the ServiceFile use term is present, False if not.
-    """
-    service_uri = "http://pcdm.org/use#ServiceFile"
-    candidates = input_str.split("|")
-    for candidate in candidates:
-        candidate = candidate.strip()
-        if candidate == service_uri:
-            return True
-        if candidate.isnumeric():
-            if get_term_uri(config, candidate) == service_uri:
-                return True
-        name_data = get_all_representations_of_term(
-            config, vocab_id="islandora_media_use", name=candidate
-        )
-        if name_data["uri"] and name_data["uri"] == service_uri:
-            return True
-    return False
 
 
 def clean_image_alt_text(input_string: str) -> str:
@@ -634,28 +589,29 @@ def split_link_string(config: dict, link_string: str) -> list:
     return return_list
 
 
-def value_is_numeric(value, allow_decimals: bool = False) -> bool:
-    """Tests to see if value  is numeric.
+def value_is_numeric(value) -> bool:
+    """Tests to see if value is a number.
     Parameters
     ----------
     value : varies
         The value to check. By design, we don't know what data type it is.
-    allow_decimals: boolean
-        Whether or not to allow '.' in the value. Decimal and float number types have decimals.
 
     Returns
     -------
     boolean
     """
-    var = str(value)
-    if allow_decimals is True and "." in str(value):
-        var = str(value).replace(".", "")
-    else:
-        var = var.strip()
-    if var.isnumeric():
-        return True
-    else:
+    if isinstance(value, bool):
         return False
+    try:
+        int(value)
+        return True
+    except ValueError:
+        try:
+            float(value)
+            return True
+        except ValueError:
+            pass
+    return False
 
 
 def download_remote_archive_file(config: dict, remote_archive_url: str):
@@ -759,196 +715,6 @@ def get_remote_file_extension(config: dict, file_url: str) -> str:
     return extension_with_dot
 
 
-def download_remote_file(
-    config: dict, url: str, file_fieldname: str, node_csv_row: OrderedDict, node_id: str
-):
-    headers = {"User-Agent": config["user_agent"]}
-
-    sections = urllib.parse.urlparse(url)
-    try:
-        cookies = {
-            config["remote_file_cookie_name"]: config["remote_file_cookie_value"]
-        }
-        if config["secure_ssl_only"] is False:
-            requests.packages.urllib3.disable_warnings()
-        # Do not cache the responses for downloaded files in requests_cache
-        with requests_cache.disabled():
-            response = requests.get(
-                url,
-                allow_redirects=True,
-                stream=True,
-                verify=config["secure_ssl_only"],
-                headers=headers,
-                cookies=cookies,
-            )
-    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
-        message = (
-            "Workbench "
-            + (
-                "timed out trying to reach "
-                if isinstance(error, requests.exceptions.Timeout)
-                else "cannot connect to "
-            )
-            + sections.netloc
-            + " while connecting to "
-            + url
-            + ". Please verify that URL and check your network connection."
-        )
-        logging.error(message)
-        logging.error(error)
-        print("Error: " + message)
-        return False
-
-    downloaded_file_path = get_preprocessed_file_path(
-        config, file_fieldname, node_csv_row, node_id
-    )
-    with open(downloaded_file_path, "wb+") as output_file:
-        for chunk in response.iter_content(chunk_size=8192):
-            if chunk:
-                output_file.write(chunk)
-
-    return downloaded_file_path
-
-
-def get_preprocessed_file_path(
-    config: dict[str, Any],
-    file_fieldname: str,
-    node_csv_row: OrderedDict,
-    node_id: str = None,
-    make_dir: bool = True,
-) -> str:
-    """For remote/downloaded files (other than from providers defined in config['oembed_providers]),
-    generates the path to the local temporary copy and returns that path. For local files or oEmbed URLs,
-    just returns the value of node_csv_row['file'].
-    Parameters
-        ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
-        file_fieldname: string
-            The name of the CSV column containing the filename.
-        node_csv_row : OrderedDict
-            The CSV row for the current item.
-        node_id: string
-            The node ID of the node being processed.
-        make_dir: bool
-            Whether or not to create a directory for the node's files.
-        Returns
-        -------
-        string
-            The path (absolute or relative) to the file.
-    """
-    file_path_from_csv = node_csv_row[file_fieldname].strip()
-    id_field = config["id_field"]
-    if not id_field:
-        if config["task"] == "add_media":
-            id_field = "node_id"
-        elif config["task"] in ["update_media", "update_media_by_node"]:
-            id_field = "media_id"
-
-    # Test whether file_path_from_csv is from one of the oEmbed providers
-    # and if so, return it here.
-    for provider_url, mtype in config["oembed_providers"].items():
-        if file_path_from_csv.startswith(provider_url):
-            return file_path_from_csv
-
-    # It's a remote file.
-    if file_path_from_csv.startswith("http"):
-        if id_field not in node_csv_row:
-            message = (
-                f'Cannot determine subdirectory for file "{file_path_from_csv}" because CSV column "{id_field}" is missing.'
-            )
-            logging.error(message)
-            raise SystemExit(message)
-        subdir = os.path.join(
-            config["temp_dir"], re.sub("[^A-Za-z0-9]+", "_", str(node_csv_row[id_field]) )
-        )
-        if make_dir:
-            Path(subdir).mkdir(parents=True, exist_ok=True)
-
-        if "check" in config.keys() and config["check"] is True:
-            try:
-                os.rmdir(subdir)
-            except OSError as e:
-                # This can happen if subdirectories from previous runs of Workbench exist.
-                shutil.rmtree(subdir)
-                logging.warning(f'Subdirectory "{subdir}" could not be deleted: {e}.')
-
-        remote_extension_with_dot = get_remote_file_extension(
-            config, file_path_from_csv
-        )
-        remote_filename_parts = os.path.splitext(file_path_from_csv)
-
-        if (
-            "use_node_title_for_remote_filename" in config
-            and config["use_node_title_for_remote_filename"] is True
-        ):
-            # CSVs for add_media tasks don't contain 'title', so we need to get it.
-            if config["task"] == "add_media":
-                node_csv_row["title"] = get_node_title_from_nid(
-                    config, node_csv_row["node_id"]
-                )
-                if node_csv_row["title"] is False:
-                    message = (
-                        "Cannot access node "
-                        + str(node_id)
-                        + ", so cannot get its title for use in media filename. Using filename instead."
-                    )
-                    logging.warning(message)
-                    node_csv_row["title"] = os.path.basename(
-                        node_csv_row[file_fieldname].strip()
-                    )
-
-            filename = re.sub("[^A-Za-z0-9]+", "_", node_csv_row["title"])
-            filename = filename.strip("_")
-            downloaded_file_path = os.path.join(
-                subdir, filename + remote_extension_with_dot
-            )
-        elif (
-            "use_nid_in_remote_filename" in config
-            and config["use_nid_in_remote_filename"] is True
-        ):
-            filename = f"{node_id}{remote_extension_with_dot}"
-            downloaded_file_path = os.path.join(subdir, filename)
-        elif (
-            config["field_for_remote_filename"] is not False
-            and config["field_for_remote_filename"] in node_csv_row
-            and len(node_csv_row[config["field_for_remote_filename"]]) > 0
-        ):
-            field_for_remote_filename_string = node_csv_row[
-                config["field_for_remote_filename"]
-            ][:255]
-            sanitized_filename = re.sub(
-                "[^0-9a-zA-Z]+", "_", field_for_remote_filename_string
-            )
-            downloaded_file_path = os.path.join(
-                subdir, sanitized_filename.strip("_") + remote_extension_with_dot
-            )
-        else:
-            # For files from Islandora Legacy ending in /view, we use the CSV ID as the filename.
-            if len(remote_filename_parts[1]) == 0:
-                filename = node_csv_row[config["id_field"]] + remote_extension_with_dot
-            else:
-                # For other files, we use the last part of the path preceding the file extension.
-                url_path_parts = remote_filename_parts[0].split("/")
-                filename = url_path_parts[-1] + remote_extension_with_dot
-            downloaded_file_path = os.path.join(subdir, filename)
-
-        # Check to see if a file with this path already exists; if so, insert an
-        # incremented digit into the file path before the extension.
-        if os.path.exists(downloaded_file_path):
-            downloaded_file_path = get_deduped_file_path(downloaded_file_path)
-
-        return downloaded_file_path
-    # It's a local file.
-    else:
-        file_path_from_csv = os.path.expanduser(file_path_from_csv)
-        if os.path.isabs(file_path_from_csv):
-            file_path = file_path_from_csv
-        else:
-            file_path = os.path.join(config["input_dir"], file_path_from_csv)
-        return str(file_path)
-
-
 def unzip_archive(config: dict, archive_file_path: Union[str, bool]) -> None:
     """Unzips a Zip archive to the input directory.
     Parameters
@@ -1048,3 +814,236 @@ def check_file_exists(config: dict, filename: str) -> bool:
             return True
         else:
             return False
+
+
+def parents_first_order(ids: list[str], parents: list[str]) -> list[int]:
+    """
+    Orders the rows in the CSV file such that each row comes after its parent row.
+    :param ids: list[str] - The list of row IDs in order.
+    :param parents: list[str] - The list of parent IDs in order.
+    :return: list[int] - The order of the rows organized so that each row comes after its parent row.
+    """
+    index_by_id = collections.defaultdict(list)
+    for i, id_ in enumerate(ids):
+        index_by_id[id_].append(i)
+
+    # Build a graph of parent-child relationships and count how many parents each row has.
+    pending_parents = [0] * len(parents)
+    children = collections.defaultdict(list)
+    for i, parent in enumerate(parents):
+        if not parent:
+            continue  # no parent, so no ordering constraint
+        for p in index_by_id.get(parent, ()):
+            children[p].append(i)
+            pending_parents[i] += 1
+
+    # Repeatedly take a row with no pending parents and add it to the order, then decrement the pending parent count of its children.
+    ready = [i for i, n in enumerate(pending_parents) if n == 0]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        i = heapq.heappop(ready)
+        order.append(i)
+        for c in children[i]:
+            pending_parents[c] -= 1
+            if pending_parents[c] == 0:
+                heapq.heappush(ready, c)
+
+    if len(order) != len(parents):  # two rows that are parents of each other, or a row that is its own parent cause a loop
+        stuck = [i + 2 for i, n in enumerate(pending_parents) if n > 0]  # +2: header is line 1
+        raise WorkbenchException(
+            f'Values form a loop; CSV lines involved: {stuck[:20]}'
+        )
+    return order
+
+
+def ping_remote_file(config: dict, url: str) -> int:
+    """Ping remote file, but logging, exiting, etc. happens in caller, except on requests error.
+    Parameters
+    ----------
+    config : dict
+        The configuration settings defined by workbench_config.get_config().
+    url : str
+        URL of remote file to be pinged.
+    Returns
+    -------
+    int: Status code of the remote URL
+    """
+    headers = {"User-Agent": config["user_agent"]}
+    cookies = {config["remote_file_cookie_name"]: config["remote_file_cookie_value"]}
+
+    sections = urllib.parse.urlparse(url)
+    try:
+        response = requests.head(
+            url,
+            allow_redirects=True,
+            verify=config["secure_ssl_only"],
+            headers=headers,
+            cookies=cookies,
+        )
+        return response.status_code
+    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
+        message = (
+            "Workbench " + "timed out trying to reach "
+            if isinstance(error, requests.exceptions.Timeout)
+            else "cannot connect to "
+            + sections.netloc
+            + " while connecting to "
+            + url
+            + ". Please verify that URL and check your network connection."
+        )
+        logging.error(message)
+        logging.error(error)
+        sys.exit("Error: " + message)
+
+
+def get_registered_media_extensions(
+    config: dict, media_bundle: str, media_field_definitions: dict, field_name_filter: Union[str, None] = None
+) -> dict:
+    """For the given media bundle, gets a list of file extensions registered in Drupal's
+    "Allowed file extensions" configuration for each field that has this setting.
+    """
+    """Parameters
+        ----------
+        config : dict
+            The configuration settings defined by workbench_config.get_config().
+        media_field_definitions : dict
+            The field definitions for the media bundle.
+        media_bundle : string
+            The media bundle name.
+        field_name_filter: string
+            If not None, filter the return value to just that field; if the field is
+            not a key in the return dict, return an empty dictionary.
+        Returns
+        -------
+        dict
+            A dictionary with one key per media bundle field name that has registered extensions.
+            Each key has as its value a list of file extensions, without leading periods,
+            registered for those fields in Drupal. All extensions are lower case.
+    """
+    registered_extensions = dict()
+    for field_name, field_def in media_field_definitions.items():
+        if "file_extensions" in field_def:
+            registered_extensions[field_name] = re.split(
+                r"\s+", field_def["file_extensions"]
+            )
+            for i in range(len(registered_extensions[field_name])):
+                registered_extensions[field_name][i] = registered_extensions[
+                    field_name
+                ][i].lower()
+
+    if field_name_filter is not None:
+        return {
+            k: v for k, v in registered_extensions.items() if k == field_name_filter
+        }
+    else:
+        return registered_extensions
+
+
+def paged_content_ignore_file(config: dict, filename_to_check: str) -> bool:
+    """Checks to see if a given page filename matches an entry in the
+    paged_content_ignore_files config setting.
+    Params
+    ----------
+        config : dict
+            The configuration settings defined by workbench_config.get_config().
+        filename_to_check : string
+            The filename to check. Is lower-cased and stripped prior to the check.
+    Return
+    ------
+        bool
+            True if the file is to be ignored, False if the file is not be ignored.
+    """
+    # Normalize the incoming filename and paged_content_ignore_files entries.
+    filename_to_check_normalized = filename_to_check.lower().strip()
+    filters = copy.copy(config["paged_content_ignore_files"])
+    for i in range(len(filters)):
+        filters[i] = filters[i].lower().strip()
+
+    # * wildcard is the filename (e.g., ["*.db", "*.xml"]), so we can match on the extension with the wildcard filename.
+    # First, get a list of the *. patterns from configuration.
+    filename_is_wildcard_patterns = [fnp for fnp in filters if fnp.startswith("*.")]
+    # Then see if the filename_to_check ends with any of the extensions in those patterns.
+    extension_matches = any(
+        # Get rid of the leading * but keep the period.
+        filename_to_check_normalized.endswith(filename.lstrip("*"))
+        for filename in filename_is_wildcard_patterns
+    )
+    if extension_matches is True:
+        return True
+
+    # * wildcard is the extension (e.g., ["matchme.*", "imamatch.*"]), so we can match on the filename with the wildcard extension.
+    # First, get a list of the .* patterns from configuration.
+    extension_is_wildcard_patterns = [extp for extp in filters if extp.endswith(".*")]
+    # Then see if the filename_to_check starts with any of the filenames in those patterns.
+    filename_matches = any(
+        # Get rid of the trailing * but keep the period.
+        filename_to_check_normalized.startswith(filename.rstrip("*"))
+        for filename in extension_is_wildcard_patterns
+    )
+    if filename_matches is True:
+        return True
+
+    # Whole filenames with extensions.
+    if filename_to_check.strip().lower() in [
+        fn.strip().lower() for fn in config["paged_content_ignore_files"]
+    ]:
+        return True
+
+    return False
+
+
+def get_additional_files_config(config: dict) -> dict:
+    """Converts values in 'additional_files' config setting to a simple
+    dictionary for easy access.
+    """
+    additional_files_entries = dict()
+    if "additional_files" in config and len(config["additional_files"]) > 0:
+        for additional_files_entry in config["additional_files"]:
+            for (
+                additional_file_field,
+                additional_file_media_use_tid,
+            ) in additional_files_entry.items():
+                additional_files_entries[additional_file_field] = (
+                    additional_file_media_use_tid
+                )
+    return additional_files_entries
+
+
+def get_field_vocabularies(
+    config: dict, field_definitions: dict, field_name: str
+) -> Union[list, bool]:
+    """Gets IDs of vocabularies linked from the current field (could be more than one).
+    Parameters
+    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param field_definitions: dict - The field definitions.
+    :param field_name: string - The field machine name.
+    :return: list|bool - The list of vocabulary IDs, or False if there are none.
+    """
+    if "vocabularies" in field_definitions[field_name]:
+        vocabularies = field_definitions[field_name]["vocabularies"]
+        return vocabularies
+    else:
+        return False
+
+
+def get_page_title_from_template(config: dict, parent_title: str, weight: str) -> str:
+    """Generates a page title from a simple template.
+    Parameters
+        ----------
+        config : dict
+            The configuration settings defined by workbench_config.get_config().
+        parent_title : string
+            The parent node's title.
+        weight: string
+            The weight value for the given page.
+        Returns
+        -------
+        string
+            The output of the template.
+    """
+    page_title_template = string.Template(config["page_title_template"])
+    page_title = str(
+        page_title_template.substitute({"parent_title": parent_title, "weight": weight})
+    )
+    return page_title

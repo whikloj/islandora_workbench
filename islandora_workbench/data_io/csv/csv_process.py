@@ -13,9 +13,9 @@ from typing import Union, OrderedDict
 from cachetools import cached, LFUCache
 
 from islandora_workbench.data_io.csv.csv_cache import fingerprint
-from islandora_workbench.drupal.fields import get_field_definitions
+from islandora_workbench.drupal.field_definitions import get_field_definitions
 from islandora_workbench.exceptions import WorkbenchCsvReaderException, WorkbenchException
-from islandora_workbench.utils import value_is_numeric, execute_subprocess_script
+from islandora_workbench.utils import value_is_numeric, execute_subprocess_script, parents_first_order
 
 
 def get_csv_row_filters(config: dict) -> Union[tuple[dict, dict], None]:
@@ -105,13 +105,27 @@ def get_csv_rows_to_skip(config: dict) -> list:
     return list(range(start_skip, stop_skip + 1))
 
 
-def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str) -> dict[str, Union[int, str]]:
+def _reorder_csv_file(path: str, order: list[int]) -> None:
+    """Raw reorder of a CSV file on disk. This is done in-place, so the file is over-written.
+    :param path: str - The path to the CSV file.
+    :param order: list[int] - The order to write the rows in.
+    """
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.reader(f, delimiter=",")
+        header = next(reader)
+        rows = list(reader)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f, delimiter=",")
+        writer.writerow(header)
+        writer.writerows(rows[i] for i in order)
+
+def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, parent_field: str) -> dict[str, Union[int, str]]:
     """Read the input CSV data and prepare it for use in all tasks that use an input CSV file.
 
     This function reads the source CSV file (or the CSV dump from Google Sheets or Excel),
-    applies some prepocessing to each CSV record (specifically, it adds any CSV field
+    applies some preprocessing to each CSV record (specifically, it adds any CSV field
     templates that are registered in the config file, and it filters out any CSV
-    records or lines in the CSV file that begine with a #), and finally, writes out
+    records or lines in the CSV file that begin with a #), and finally, writes out
     a version of the CSV data to a file that appends .preprocessed to the input
     CSV file name. It is this .preprocessed file that is used in create, update, etc.
     tasks.
@@ -212,6 +226,8 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str) ->
                     )
                     csv_writer.writeheader()
                     row_num = 0
+                    ids = []
+                    parents = []
 
                     commented_out_input_csv_rows_present = False
                     if csv_start_row > 0:
@@ -343,9 +359,16 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str) ->
 
                         row = clean_csv_values(config, row)
                         csv_writer.writerow(row)
+                        if parent_field:
+                            ids.append((row.get(config["id_field"]) or "").strip())
+                            parents.append((row.get(parent_field) or "").strip())
 
-
-
+                if ctx["config"]["reorder_rows"] and parent_field:
+                    order = parents_first_order(ids, parents)
+                    if order != list(range(len(order))):
+                        # If the new order is different from the original order, reorder the CSV file.
+                        _reorder_csv_file(temp_path, order)
+                        metadata["rows_reordered"] = True
                 # Move the temp file to the cache path, overwriting if it exists.
                 os.replace(temp_path, cache_path)
                 metadata['row_count'] = row_num
@@ -595,19 +618,19 @@ def replace_field_labels_with_names(config: dict, csv_headers: list) -> list:
     else:
         field_map = get_fieldname_map(config, "node", config["content_type"], "labels")
 
-    for header_index in range(len(csv_headers)):
-        if csv_headers[header_index] in field_map:
-            csv_headers[header_index] = field_map.get(csv_headers[header_index])
+    for header in csv_headers:
+        if header in field_map:
+            csv_headers[csv_headers.index(header)] = field_map.get(header)
 
     return csv_headers
 
 
 @cached(
    cache=LFUCache(maxsize=100),
-    key=lambda config, entity_type, bundle_type, keys, die: f"{entity_type}-{bundle_type}-{keys}",
+    key=lambda ctx, entity_type, bundle_type, keys, die: f"{entity_type}-{bundle_type}-{keys}",
 )
 def get_fieldname_map(
-    config: dict, entity_type: str, bundle_type: str, keys: str, die: bool = True
+    ctx: dict, entity_type: str, bundle_type: str, keys: str, die: bool = True
 ) -> Union[dict, bool]:
     """Get a mapping of field machine names to labels, or labels to machine names.
 
@@ -615,8 +638,8 @@ def get_fieldname_map(
 
      Parameters
      ----------
-     config : dict
-         The configuration settings defined by workbench_config.get_config().
+     ctx : dict
+         The context dictionary containing configuration, logging and other relevant information.
      entity_type : string
          One of 'node', 'media', 'taxonomy_term', or 'paragraph'.
      bundle_type : string
@@ -635,7 +658,7 @@ def get_fieldname_map(
     """
     # We delete the cached map in check_input() and in Workbench's create(), update(), and
     # create_terms() functions so the cache is always fresh.
-    field_defs = get_field_definitions(config, entity_type, bundle_type)
+    field_defs = get_field_definitions(ctx, entity_type, bundle_type)
     label_map = dict()
     labels = []
     for field, properties in field_defs.items():
