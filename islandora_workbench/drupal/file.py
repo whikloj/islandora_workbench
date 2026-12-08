@@ -74,25 +74,25 @@ def get_file_hash_from_drupal(
 
 
 def create_file(
-    config: dict,
+    ctx: dict,
     filename: str,
     file_fieldname: str,
-    node_csv_row: OrderedDict,
+    node_csv_row: dict,
     node_id: str,
 ) -> Union[int, bool, None]:
     """Creates a file in Drupal, which is then referenced by the accompanying media.
     Parameters
     ----------
-     config : dict
-         The configuration settings defined by workbench_config.get_config().
+     ctx : dict
+         The context dictionary containing configuration, logging and other relevant information.
      filename : string
          The full path to the file (either from the 'file' CSV column or downloaded from somewhere).
      file_fieldname: string
          The name of the CSV column containing the filename. None if the file isn't
          in a CSV field (e.g., when config['paged_content_from_directories'] is True or
          config["paged_content_from_directories_parents_exist"] is True).
-     node_csv_row: OrderedDict
-         E.g., OrderedDict([('file', 'IMG_5083.JPG'), ('id', '05'), ('title', 'Alcatraz Island').
+     node_csv_row: dict
+         E.g., dict([('file', 'IMG_5083.JPG'), ('id', '05'), ('title', 'Alcatraz Island').
      node_id: string
          The nid of the parent media's parent node.
      Returns
@@ -101,10 +101,10 @@ def create_file(
          The file ID (int) of the successfully created file; False if there is insufficient
          information to create the file or file creation failed, or None if config['nodes_only'].
     """
-    if config["nodes_only"] is True:
+    if ctx["config"]["nodes_only"] is True:
         return None
 
-    if config["task"] == "add_media" or config["task"] == "create":
+    if ctx["config"]["task"] == "add_media" or ctx["config"]["task"] == "create":
         if (
             file_fieldname is not None
             and len(node_csv_row[file_fieldname].strip()) == 0
@@ -115,12 +115,12 @@ def create_file(
     filename = filename.strip()
 
     if filename.startswith("http"):
-        remote_file_http_response_code = ping_remote_file(config, filename)
+        remote_file_http_response_code = ping_remote_file(ctx, filename)
         if remote_file_http_response_code != 200:
             return False
 
         file_path = download_remote_file(
-            config, filename, file_fieldname, node_csv_row, node_id
+            ctx, filename, file_fieldname, node_csv_row, node_id
         )
         if file_path is False:
             return False
@@ -128,33 +128,27 @@ def create_file(
         is_remote = True
     elif os.path.isabs(filename):
         # Validate that the file exists
-        if check_file_exists(config, filename) is False:
-            logging.error(
-                'File not created for CSV row "%s": file "%s" does not exist.',
-                node_csv_row[config["id_field"]],
-                filename,
+        if not check_file_exists(ctx["config"], filename):
+            ctx["log"].error(
+                f'File not created for CSV row "{node_csv_row[ctx["config"]["id_field"]]}": file "{filename}" does not exist.',
             )
             return False
         file_path = filename
     else:
-        if check_file_exists(config, filename) is False:
-            logging.error(
-                'File not created for CSV row "%s": file "%s" does not exist.',
-                node_csv_row[config["id_field"]],
-                filename,
+        if not check_file_exists(ctx["config"], filename):
+            ctx["log"].error(
+                f'File not created for CSV row "{node_csv_row[ctx["config"]["id_field"]]}": file "{filename}" does not exist.',
             )
             return False
-        file_path = os.path.join(config["input_dir"], filename)
+        file_path = os.path.join(ctx["config"]["input_dir"], filename)
 
-    media_type = set_media_type(config, file_path, file_fieldname, node_csv_row)
+    media_type = set_media_type(ctx, file_path, file_fieldname, node_csv_row)
 
-    if media_type in config["media_type_file_fields"]:
-        media_file_field = config["media_type_file_fields"][media_type]
+    if media_type in ctx["config"]["media_type_file_fields"]:
+        media_file_field = ctx["config"]["media_type_file_fields"][media_type]
     else:
-        logging.error(
-            'File not created for CSV row "%s": media type "%s" not recognized.',
-            node_csv_row[config["id_field"]],
-            media_type,
+        ctx["log"].error(
+            f'File not created for CSV row "{node_csv_row[ctx["config"]["id_field"]]}": media type "{media_type}" not recognized.',
         )
         return False
 

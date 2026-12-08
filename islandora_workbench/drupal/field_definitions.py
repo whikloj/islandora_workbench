@@ -121,24 +121,7 @@ def parse_field_definition(
     return field_definitions
 
 
-def cache_key(*args):
-    """Custom cache key function for get_field_definitions.
-    We want to cache field definitions by entity type and bundle, but because the bundle_type is not required means we
-    need to handle getting the content_type config key to construct the cache key.
-    Parameters
-    :param args: The arguments passed to get_field_definitions, which are ctx, entity_type, and bundle_type.
-    Returns
-    :return: A cache key string constructed from the entity type and bundle type (or content type for nodes).
-    """
-    if len(args) <= 2:
-        raise ValueError(
-            "cache_key function requires at least 3 arguments to construct a cache key."
-        )
-    else:
-        return hashkey(args[1], args[2])
-
-
-@cached(cache=LFUCache(maxsize=128), key=cache_key)
+@cached(cache=LFUCache(maxsize=128), key=lambda ctx, entity_type, bundle_type, node_max_length=None: hashkey(entity_type, bundle_type))
 def get_field_definitions(
     ctx: dict, entity_type: str, bundle_type: str, node_max_length: Optional[int] = None
 ) -> dict:
@@ -150,7 +133,7 @@ def get_field_definitions(
         The context dictionary containing the configuration and other relevant data.
     entity_type : string
         One of 'node', 'media', 'taxonomy_term', or 'paragraph'.
-    bundle_type : string, optional
+    bundle_type : string
         None for nodes (the content type can optionally be gotten from config),
         the vocabulary name, or the media type (image', 'document', 'audio',
         'video', 'file', etc.).

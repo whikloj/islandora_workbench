@@ -21,6 +21,7 @@ from islandora_workbench.drupal.client import get_term_vocab, get_term_name, fin
 from islandora_workbench.drupal.field_definitions import get_field_definitions
 from islandora_workbench.drupal.utils import issue_request, get_term_id_from_uri
 from islandora_workbench.drupal.node import ping_node
+from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.utils import value_is_numeric, split_link_string, split_media_track_string, \
     split_authority_link_string, split_typed_relation_string, split_geolocation_string, truncate_csv_value, \
     deduplicate_field_values
@@ -932,11 +933,11 @@ class EntityReferenceField(WorkbenchField):
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
             field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[
-                field_name] else False
+                field_name] else []
             prepared_tids = []
             delimited_values = str(row[field_name]).split(ctx["config"]["subdelimiter"])
             for delimited_value in delimited_values:
-                tid = prepare_term_id(ctx["config"], field_vocabs, field_name, delimited_value)
+                tid = prepare_term_id(ctx, field_vocabs, field_name, delimited_value)
                 if value_is_numeric(tid):
                     tid = str(tid)
                     prepared_tids.append(tid)
@@ -1023,11 +1024,11 @@ class EntityReferenceField(WorkbenchField):
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
             field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[
-                field_name] else False
+                field_name] else []
             prepared_tids = []
             delimited_values = str(row[field_name]).split(ctx["config"]["subdelimiter"])
             for delimited_value in delimited_values:
-                tid = prepare_term_id(ctx["config"], field_vocabs, field_name, delimited_value)
+                tid = prepare_term_id(ctx, field_vocabs, field_name, delimited_value)
                 if value_is_numeric(tid):
                     tid = str(tid)
                     prepared_tids.append(tid)
@@ -1116,13 +1117,13 @@ class EntityReferenceField(WorkbenchField):
                 and subvalue["target_type"] == "taxonomy_term"
             ):
                 # Output term names, with vocab IDs (aka namespaces).
-                vocab_id = get_term_vocab(ctx["config"], subvalue["target_id"])
-                term_name = get_term_name(ctx["config"], subvalue["target_id"])
+                vocab_id = get_term_vocab(ctx, subvalue["target_id"])
+                term_name = get_term_name(ctx, subvalue["target_id"])
                 if vocab_id is not False and term_name is not False:
                     subvalues.append(vocab_id + ":" + term_name)
             elif subvalue["target_type"] == "taxonomy_term":
                 # Output term IDs.
-                if ping_term(ctx["config"], subvalue["target_id"]) is True:
+                if ping_term(ctx, subvalue["target_id"]) is True:
                     subvalues.append(str(subvalue["target_id"]))
             elif subvalue["target_type"] == "node":
                 # Output node IDs.
@@ -1185,7 +1186,7 @@ class TypedRelationField(WorkbenchField):
         # Currently only supports Typed Relation taxonomy entities.
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
-            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[field_name] else False
+            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[field_name] else []
             field_values = []
             subvalues = split_typed_relation_string(
                 ctx["config"], row[field_name], target_type
@@ -1199,7 +1200,7 @@ class TypedRelationField(WorkbenchField):
                 subvalues = subvalues[:cardinality]
             for subvalue in subvalues:
                 subvalue["target_id"] = prepare_term_id(
-                    ctx["config"], field_vocabs, field_name, subvalue["target_id"]
+                    ctx, field_vocabs, field_name, subvalue["target_id"]
                 )
                 field_values.append(subvalue)
             entity[field_name] = field_values
@@ -1255,10 +1256,12 @@ class TypedRelationField(WorkbenchField):
         elif ctx["config"]["task"] == "update_media":
             entity_id_field = "media_id"
 
+        field_vocabs = []
         # Currently only supports Typed Relation taxonomy entities.
+        # todo: explicitly check and fail for non-supported entity types.
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
-            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[field_name] else False
+            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[field_name] else []
 
         cardinality = int(field_definitions[field_name].get("cardinality", -1))
         if ctx["config"]["update_mode"] == "replace":
@@ -1269,7 +1272,7 @@ class TypedRelationField(WorkbenchField):
             field_values = []
             for subvalue in subvalues:
                 subvalue["target_id"] = prepare_term_id(
-                    ctx["config"], field_vocabs, field_name, subvalue["target_id"]
+                    ctx, field_vocabs, field_name, subvalue["target_id"]
                 )
                 field_values.append(subvalue)
             if -1 < cardinality < len(field_values):
@@ -1284,7 +1287,7 @@ class TypedRelationField(WorkbenchField):
             )
             for subvalue in subvalues:
                 subvalue["target_id"] = prepare_term_id(
-                    ctx["config"], field_vocabs, field_name, subvalue["target_id"]
+                    ctx, field_vocabs, field_name, subvalue["target_id"]
                 )
                 entity_field_values.append(subvalue)
             entity_field_values = self.dedupe_values(entity_field_values)
@@ -1329,8 +1332,8 @@ class TypedRelationField(WorkbenchField):
         subvalues = list()
         for subvalue in field_data:
             if ctx["config"]["export_csv_term_mode"] == "name":
-                vocab_id = get_term_vocab(ctx["config"], subvalue["target_id"])
-                term_name = get_term_name(ctx["config"], subvalue["target_id"])
+                vocab_id = get_term_vocab(ctx, subvalue["target_id"])
+                term_name = get_term_name(ctx, subvalue["target_id"])
                 subvalues.append(
                     str(subvalue["rel_type"]) + ":" + vocab_id + ":" + term_name
                 )
@@ -2200,7 +2203,7 @@ def get_required_bundle_fields(
 
 
 def prepare_term_id(
-    config: dict, vocab_ids: Union[list, bool], field_name: str, term: str
+    ctx: dict, vocab_ids: Union[list, bool], field_name: str, term: str
 ) -> Union[str, None]:
     """Checks to see if 'term' is numeric (i.e., a term ID) and if it is, returns it as
     is. If it's not (i.e., it's a string term name) it looks for the term name in the
@@ -2208,8 +2211,8 @@ def prepare_term_id(
     exist, creates the term and returns the new term ID.
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration and other relevant data.
     vocab_ids: list|boolean
         The vocabulary IDs associated with the field handling code calling this function.
     field_name: string
@@ -2226,123 +2229,121 @@ def prepare_term_id(
     """
     term = str(term)
     term = term.strip()
-    if value_is_numeric(term) and field_name not in config["columns_with_term_names"]:
+    if value_is_numeric(term) and field_name not in ctx["config"]["columns_with_term_names"]:
         return term
-    entity_reference_view_endpoints = config["entity_reference_view_endpoints"] if "entity_reference_view_endpoints" in config else {}
-    if not entity_reference_view_endpoints and vocab_ids is False:
+    entity_reference_view_endpoints = ctx["config"]["entity_reference_view_endpoints"] if "entity_reference_view_endpoints" in ctx["config"] else {}
+    if not entity_reference_view_endpoints and len(vocab_ids) == 0:
         return None
     # Special case: if the term starts with 'http', assume it's a Linked Data URI
     # and get its term ID from the URI.
     elif term.startswith("http"):
         # Note: get_term_id_from_uri() will return False if the URI doesn't match a term.
-        tid_from_uri = get_term_id_from_uri(config, term)
+        tid_from_uri = get_term_id_from_uri(ctx, term)
         if value_is_numeric(tid_from_uri):
             return str(tid_from_uri)
-    else:
-        if entity_reference_view_endpoints.get(field_name, False):
-            headers = {"Content-Type": "application/json"}
-            endpoint = entity_reference_view_endpoints.get(field_name, False)
-            if ":" in term:
-                [tentative_vocab_id, term_name] = term.split(":", maxsplit=1)
-                tentative_vocab_id = tentative_vocab_id.strip()
-                term_name = term_name.strip()
-                response = issue_request(
-                    config,
-                    "GET",
-                    endpoint + "?name=" + term_name + "&vid=" + tentative_vocab_id,
-                    headers,
-                )
-                if response.status_code == 200:
-                    term_response_body = response.json()
-                    if term_response_body:
-                        return term_response_body[0]["tid"][0]["value"]
-                    tid = find_or_create_term(config, tentative_vocab_id, term_name)
-                    return tid
-                else:
-                    logging.warning(
-                        "Term '%s' not found, HTTP response code was %s.",
-                        term,
-                        response.status_code,
+    elif entity_reference_view_endpoints.get(field_name, False):
+        headers = {"Content-Type": "application/json"}
+        endpoint = entity_reference_view_endpoints.get(field_name, False)
+        if ":" in term:
+            [tentative_vocab_id, term_name] = term.split(":", maxsplit=1)
+            tentative_vocab_id = tentative_vocab_id.strip()
+            term_name = term_name.strip()
+            response = issue_request(
+                ctx,
+                "GET",
+                endpoint + "?name=" + term_name + "&vid=" + tentative_vocab_id,
+                headers,
+            )
+            if response.status_code == 200:
+                term_response_body = response.json()
+                if term_response_body:
+                    return term_response_body[0]["tid"][0]["value"]
+                tid = find_or_create_term(ctx, tentative_vocab_id, term_name)
+                if tid is False:
+                    ctx["log"].warning(
+                        f"Term '{term}' not found and could not be created using entity_reference_view_endpoints with vocabulary '{tentative_vocab_id}'.",
                     )
                     return None
-            else:
-                response = issue_request(
-                    config, "GET", endpoint + "?name=" + term, headers
-                )
-                if response.status_code == 200:
-                    term_response_body = response.json()
-                    if term_response_body:
-                        return term_response_body[0]["tid"][0]["value"]
-                    logging.warning(
-                        "Term '%s' not found. Cannot create it using entity_reference_view_endpoints without a provided vocabulary.",
-                        term,
-                    )
-                    return None
-                else:
-                    logging.warning(
-                        "Term '%s' not found, HTTP response code was %s.",
-                        term,
-                        response.status_code,
-                    )
-                    return None
-        elif len(vocab_ids) == 1:
-            # A namespace is not needed but it might be present. If there is,
-            # since this vocabulary is the only one linked to its field,
-            # we remove it before sending it to create_term().
-            namespaced = re.search(":", term)
-            if namespaced:
-                [vocab_id, term_name] = term.split(":", maxsplit=1)
-                if vocab_id == vocab_ids[0]:
-                    tid = find_or_create_term(config, vocab_id.strip(), term_name.strip())
-                    return tid
-                else:
-                    tid = find_or_create_term(config, vocab_ids[0].strip(), term.strip())
-                    return tid
-            else:
-                tid = find_or_create_term(config, vocab_ids[0].strip(), term.strip())
                 return tid
-        else:
-            # Term names used in multi-taxonomy fields. They need to be namespaced with
-            # the taxonomy ID.
-            #
-            # If the field has more than one vocabulary linked to it, we don't know which
-            # vocabulary the user wants a new term to be added to, and if the term name is
-            # already used in any of the taxonomies linked to this field, we also don't know
-            # which vocabulary to look for it in to get its term ID. Therefore, we always need
-            # to namespace term names if they are used in multi-taxonomy fields.
-            #
-            # Split the namespace/vocab ID from the term name on ':'.
-            if ":" in term:
-                [tentative_vocab_id, term_name] = term.split(":", maxsplit=1)
-                for vocab_id in vocab_ids:
-                    if tentative_vocab_id == vocab_id:
-                        tid = find_or_create_term(config, vocab_id.strip(), term_name.strip())
-                        return tid
             else:
-                if isinstance(vocab_ids, str):
-                    tid = find_or_create_term(config, vocab_ids.strip(), term.strip())
-                    return tid
-
-                message = f"Because The field '{field_name}' allows more than one vocabulary the term '{term}' must be namespaced."
-                message = (
-                    message
-                    + "See documentation at https://mjordan.github.io/islandora_workbench_docs/fields/#using-term-names-in-multi-vocabulary-fields"
+                ctx["log"].warning(
+                    f"Term '{term}' not found, HTTP response code was {response.status_code}.",
                 )
-                logging.error(message)
-                sys.exit("Error: " + message)
+                return None
+        else:
+            response = issue_request(
+                ctx, "GET", endpoint + "?name=" + term, headers
+            )
+            if response.status_code == 200:
+                term_response_body = response.json()
+                if term_response_body:
+                    return term_response_body[0]["tid"][0]["value"]
+                ctx["log"].warning(
+                    f"Term '{term}' not found. Cannot create it using entity_reference_view_endpoints without a provided vocabulary.",
+                )
+            else:
+                ctx["log"].warning(
+                    f"Term '{term}' not found, HTTP response code was {response.status_code}."
+                )
+            return None
+    elif len(vocab_ids) == 1:
+        # A namespace is not needed but it might be present. If there is,
+        # since this vocabulary is the only one linked to its field,
+        # we remove it before sending it to create_term().
+        namespaced = re.search(":", term)
+        if namespaced:
+            [vocab_id, _] = term.split(":", maxsplit=1)
+            if vocab_id == vocab_ids[0]:
+                vocabulary = vocab_id.strip()
+            else:
+                vocabulary = vocab_ids[0].strip()
+        else:
+            vocabulary = vocab_ids[0].strip()
+        tid = find_or_create_term(ctx, vocabulary, term.strip())
+        return tid if value_is_numeric(tid) else None
+    else:
+        # Term names used in multi-taxonomy fields. They need to be namespaced with
+        # the taxonomy ID.
+        #
+        # If the field has more than one vocabulary linked to it, we don't know which
+        # vocabulary the user wants a new term to be added to, and if the term name is
+        # already used in any of the taxonomies linked to this field, we also don't know
+        # which vocabulary to look for it in to get its term ID. Therefore, we always need
+        # to namespace term names if they are used in multi-taxonomy fields.
+        #
+        # Split the namespace/vocab ID from the term name on ':'.
+        if ":" in term:
+            [tentative_vocab_id, term_name] = term.split(":", maxsplit=1)
+            for vocab_id in vocab_ids:
+                if tentative_vocab_id == vocab_id:
+                    tid = find_or_create_term(ctx, vocab_id.strip(), term_name.strip())
+                    if tid is False:
+                        continue
+                    return tid
+            message = f"Term '{term}' is namespaced with a vocabulary ID(s) that it failed to find or create the term in."
+            ctx["log"].warning(message)
+            return None
+        else:
+            message = f"Because The field '{field_name}' allows more than one vocabulary the term '{term}' must be namespaced."
+            message = (
+                message
+                + "See documentation at https://mjordan.github.io/islandora_workbench_docs/fields/#using-term-names-in-multi-vocabulary-fields"
+            )
+            ctx["log"].error(message)
+            raise WorkbenchException("Error: " + message)
 
     # Explicitly return None if hasn't returned from one of the conditions above, e.g. if
     # the term name contains a colon and it wasn't namespaced with a valid vocabulary ID.
     return None
 
 
-def ping_term(config: dict, term_id: str) -> bool:
+def ping_term(ctx: dict, term_id: str) -> bool:
     """Ping the term to see if it exists.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context containing settings, logging and other relevant data.
     term_id : str
         The string with the term ID being pinged.
     Returns
@@ -2351,15 +2352,13 @@ def ping_term(config: dict, term_id: str) -> bool:
         Returns True if HTTP status code returned is 200, if not False is returned.
     """
 
-    url = config["host"] + "/taxonomy/term/" + str(term_id).strip() + "?_format=json"
-    response = issue_request(config, "GET", url)
+    url = ctx["config"]["host"] + "/taxonomy/term/" + str(term_id).strip() + "?_format=json"
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         return True
     else:
-        logging.warning(
-            "Term ping (GET) on %s returned a %s status code.",
-            url,
-            response.status_code,
+        ctx["log"].warning(
+            f"Term ping (GET) on {url} returned a {response.status_code} status code."
         )
         return False
 
@@ -2415,7 +2414,7 @@ def find_or_create_term(
         ctx["log"].info(message)
         term_name = truncated_term_name
 
-    term_field_data = get_term_field_data(ctx["config"], vocab_id, term_name, term_csv_row)
+    term_field_data = get_term_field_data(ctx, vocab_id, term_name, term_csv_row)
     if term_field_data is False:
         # @todo: Failure details should be logged in get_term_field_data().
         ctx["log"].warning(f'Unable to create term "{term_name}" because Workbench could not get term field data.')

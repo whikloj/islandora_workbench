@@ -77,7 +77,7 @@ class GetMediaReportFromViewTask(GetDataFromViewTask):
                 row["Title"] = node["title"][0]["value"]
                 row["Content type"] = node["type"][0]["target_id"]
                 row["Islandora model"] = get_term_name(
-                    self.ctx["config"], node["field_model"][0]["target_id"]
+                    self.ctx, node["field_model"][0]["target_id"]
                 )
                 row["Media"] = get_node_media_summary(self.ctx, node["nid"][0]["value"])
 

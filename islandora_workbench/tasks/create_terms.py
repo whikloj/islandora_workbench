@@ -245,7 +245,7 @@ class CreateTermsTask(Task):
         )
 
     def process_row(self, row: Union[dict, str], row_number: int):
-        term_id = find_or_create_term(self.ctx["config"], self.ctx["config"]["vocab_id"], row["term_name"], row)
+        term_id = find_or_create_term(self.ctx, self.ctx["config"]["vocab_id"], row["term_name"], row)
         if term_id is False:
             self.ctx["log"].error(f'Error: Term "{row["term_name"]}" not created. See log for more information.')
             return

@@ -130,16 +130,24 @@ def validate_language_code(langcode: str) -> bool:
 
 
 def download_remote_file(
-    config: dict, url: str, file_fieldname: str, node_csv_row: OrderedDict, node_id: str
+    ctx: dict, url: str, file_fieldname: str, node_csv_row: dict, node_id: str
 ):
-    headers = {"User-Agent": config["user_agent"]}
+    """Download a remote file to a local temporary directory.
+    :param ctx: dict - The context dictionary containing configuration, logging and other relevant information.
+    :param url: str - The URL of the remote file to download.
+    :param file_fieldname: str - The name of the CSV column containing the filename.
+    :param node_csv_row: dict - The CSV row for the current item.
+    :param node_id: str - The node ID of the node being processed.
+    :return: str|bool - The path to the downloaded file, or False on failure
+    """
+    headers = {"User-Agent": ctx["config"]["user_agent"]}
 
     sections = urlparse(url)
     try:
         cookies = {
-            config["remote_file_cookie_name"]: config["remote_file_cookie_value"]
+            ctx["config"]["remote_file_cookie_name"]: ctx["config"]["remote_file_cookie_value"]
         }
-        if config["secure_ssl_only"] is False:
+        if ctx["config"]["secure_ssl_only"] is False:
             requests.packages.urllib3.disable_warnings()
         # Do not cache the responses for downloaded files in requests_cache
         with requests_cache.disabled():
@@ -147,7 +155,7 @@ def download_remote_file(
                 url,
                 allow_redirects=True,
                 stream=True,
-                verify=config["secure_ssl_only"],
+                verify=ctx["config"]["secure_ssl_only"],
                 headers=headers,
                 cookies=cookies,
             )
@@ -164,13 +172,12 @@ def download_remote_file(
             + url
             + ". Please verify that URL and check your network connection."
         )
-        logging.error(message)
-        logging.error(error)
-        print("Error: " + message)
+        ctx["log"].error(message)
+        ctx["log"].error(error, log_only=True)
         return False
 
     downloaded_file_path = get_preprocessed_file_path(
-        config, file_fieldname, node_csv_row, node_id
+        ctx, file_fieldname, node_csv_row, node_id
     )
     with open(downloaded_file_path, "wb+") as output_file:
         for chunk in response.iter_content(chunk_size=8192):
@@ -181,9 +188,9 @@ def download_remote_file(
 
 
 def get_preprocessed_file_path(
-    config: dict[str, Any],
+    ctx: dict,
     file_fieldname: str,
-    node_csv_row: OrderedDict,
+    node_csv_row: dict,
     node_id: str = None,
     make_dir: bool = True,
 ) -> str:
@@ -192,11 +199,11 @@ def get_preprocessed_file_path(
     just returns the value of node_csv_row['file'].
     Parameters
         ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
+        ctx : dict
+            The context dictionary containing configuration, logging and other relevant information.
         file_fieldname: string
             The name of the CSV column containing the filename.
-        node_csv_row : OrderedDict
+        node_csv_row : dict
             The CSV row for the current item.
         node_id: string
             The node ID of the node being processed.
@@ -208,16 +215,16 @@ def get_preprocessed_file_path(
             The path (absolute or relative) to the file.
     """
     file_path_from_csv = node_csv_row[file_fieldname].strip()
-    id_field = config["id_field"]
+    id_field = ctx["config"]["id_field"]
     if not id_field:
-        if config["task"] == "add_media":
+        if ctx["config"]["task"] == "add_media":
             id_field = "node_id"
-        elif config["task"] in ["update_media", "update_media_by_node"]:
+        elif ctx["config"]["task"] in ["update_media", "update_media_by_node"]:
             id_field = "media_id"
 
     # Test whether file_path_from_csv is from one of the oEmbed providers
     # and if so, return it here.
-    for oembed_provider in config["oembed_providers"]:
+    for oembed_provider in ctx["config"]["oembed_providers"]:
         for provider_url, mtype in oembed_provider.items():
             if file_path_from_csv.startswith(provider_url):
                 return file_path_from_csv
@@ -228,30 +235,30 @@ def get_preprocessed_file_path(
             message = (
                 f'Cannot determine subdirectory for file "{file_path_from_csv}" because CSV column "{id_field}" is missing.'
             )
-            logging.error(message)
-            raise SystemExit(message)
+            ctx["log"].error(message)
+            raise WorkbenchException(message)
         subdir = os.path.join(
-            config["temp_dir"], re.sub("[^A-Za-z0-9]+", "_", str(node_csv_row[id_field]) )
+            ctx["config"]["temp_dir"], re.sub("[^A-Za-z0-9]+", "_", str(node_csv_row[id_field]) )
         )
         if make_dir:
             Path(subdir).mkdir(parents=True, exist_ok=True)
 
-        if "check" in config.keys() and config["check"] is True:
+        if "check" in ctx["config"].keys() and ctx["config"]["check"] is True:
             try:
                 os.rmdir(subdir)
             except OSError as e:
                 # This can happen if subdirectories from previous runs of Workbench exist.
                 shutil.rmtree(subdir)
-                logging.warning(f'Subdirectory "{subdir}" could not be deleted: {e}.')
+                ctx["log"].warning(f'Subdirectory "{subdir}" could not be deleted: {e}.')
 
         remote_extension_with_dot = get_remote_file_extension(
-            config, file_path_from_csv
+            ctx["config"], file_path_from_csv
         )
         remote_filename_parts = os.path.splitext(file_path_from_csv)
 
         if (
-            "use_node_title_for_remote_filename" in config
-            and config["use_node_title_for_remote_filename"] is True
+            "use_node_title_for_remote_filename" in ctx["config"]
+            and ctx["config"]["use_node_title_for_remote_filename"] is True
         ):
             filename = re.sub("[^A-Za-z0-9]+", "_", node_csv_row["title"])
             filename = filename.strip("_")
@@ -259,18 +266,19 @@ def get_preprocessed_file_path(
                 subdir, filename + remote_extension_with_dot
             )
         elif (
-            "use_nid_in_remote_filename" in config
-            and config["use_nid_in_remote_filename"] is True
+            "use_nid_in_remote_filename" in ctx["config"]
+            and ctx["config"]["use_nid_in_remote_filename"] is True
         ):
             filename = f"{node_id}{remote_extension_with_dot}"
             downloaded_file_path = os.path.join(subdir, filename)
         elif (
-            config["field_for_remote_filename"] is not False
-            and config["field_for_remote_filename"] in node_csv_row
-            and len(node_csv_row[config["field_for_remote_filename"]]) > 0
+                "field_for_remote_filename" in ctx["config"]
+            and ctx["config"]["field_for_remote_filename"] is not False
+            and ctx["config"]["field_for_remote_filename"] in node_csv_row
+            and len(node_csv_row[ctx["config"]["field_for_remote_filename"]]) > 0
         ):
             field_for_remote_filename_string = node_csv_row[
-                config["field_for_remote_filename"]
+                ctx["config"]["field_for_remote_filename"]
             ][:255]
             sanitized_filename = re.sub(
                 "[^0-9a-zA-Z]+", "_", field_for_remote_filename_string
@@ -281,7 +289,7 @@ def get_preprocessed_file_path(
         else:
             # For files from Islandora Legacy ending in /view, we use the CSV ID as the filename.
             if len(remote_filename_parts[1]) == 0:
-                filename = node_csv_row[config["id_field"]] + remote_extension_with_dot
+                filename = node_csv_row[ctx["config"]["id_field"]] + remote_extension_with_dot
             else:
                 # For other files, we use the last part of the path preceding the file extension.
                 url_path_parts = remote_filename_parts[0].split("/")
@@ -300,7 +308,7 @@ def get_preprocessed_file_path(
         if os.path.isabs(file_path_from_csv):
             file_path = file_path_from_csv
         else:
-            file_path = os.path.join(config["input_dir"], file_path_from_csv)
+            file_path = os.path.join(ctx["config"]["input_dir"], file_path_from_csv)
         return str(file_path)
 
 
@@ -559,15 +567,15 @@ def issue_request(
 
 
 def set_media_type(
-    config: dict, filepath: str, file_fieldname: str, csv_row: dict
+    ctx: dict, filepath: str, file_fieldname: str, csv_row: dict
 ) -> str:
     """Using either the 'media_type' or 'media_types_override' configuration
     setting, determine which media bundle type to use.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing configuration, logging and other relevant information.
     filepath: string
         The value of the CSV 'file' column.
     file_fieldname: string
@@ -581,23 +589,23 @@ def set_media_type(
     string
         A string naming the configured media type, e.g. 'image'.
     """
-    if "media_type" in config:
-        return config["media_type"]
+    if "media_type" in ctx["config"]:
+        return ctx["config"]["media_type"]
 
-    if config["media_type_by_media_use"] and len(config["media_type_by_media_use"]) > 0 and "additional_files" in config and len(config["additional_files"]) > 0 and file_fieldname in config["additional_files"]:
-        additional_files = get_additional_files_config(config)
+    if ctx["config"]["media_type_by_media_use"] and len(ctx["config"]["media_type_by_media_use"]) > 0 and "additional_files" in ctx["config"] and len(ctx["config"]["additional_files"]) > 0 and file_fieldname in ctx["config"]["additional_files"]:
+        additional_files = get_additional_files_config(ctx["config"])
         media_url = additional_files.get(file_fieldname, None)
-        if media_url is not None and media_url != "" and media_url in config["media_type_by_media_use"]:
-            return config["media_type_by_media_use"][media_url]
+        if media_url is not None and media_url != "" and media_url in ctx["config"]["media_type_by_media_use"]:
+            return ctx["config"]["media_type_by_media_use"][media_url]
 
     # Determine if the incoming filepath matches a registered eEmbed media type.
-    oembed_media_type = get_oembed_url_media_type(config, filepath)
+    oembed_media_type = get_oembed_url_media_type(ctx["config"], filepath)
     if oembed_media_type is not None:
         return oembed_media_type
 
     if file_fieldname is not None and filepath.strip().startswith("http"):
         preprocessed_file_path = get_preprocessed_file_path(
-            config, file_fieldname, csv_row
+            ctx, file_fieldname, csv_row
         )
         filename = preprocessed_file_path.split("/")[-1]
         extension = filename.split(".")[-1]
@@ -608,12 +616,12 @@ def set_media_type(
     extension = extension_with_dot[1:]
     normalized_extension = extension.lower()
     media_type = "file"
-    for types in config["media_types"]:
+    for types in ctx["config"]["media_types"]:
         for typ, extensions in types.items():
             if normalized_extension in extensions:
                 media_type = typ
-    if "media_types_override" in config:
-        for override in config["media_types_override"]:
+    if "media_types_override" in ctx["config"]:
+        for override in ctx["config"]["media_types_override"]:
             for typ, extensions in override.items():
                 if normalized_extension in extensions:
                     media_type = typ

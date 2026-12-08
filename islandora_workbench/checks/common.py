@@ -17,7 +17,7 @@ def input_data_zip_archives_checks(ctx: dict):
         for input_data_zip_archive_location in ctx["config"]["input_data_zip_archives"]:
             if input_data_zip_archive_location.lower().startswith("http"):
                 remote_zip_archive_ping_response_code = ping_remote_file(
-                    ctx["config"], input_data_zip_archive_location
+                    ctx, input_data_zip_archive_location
                 )
                 if remote_zip_archive_ping_response_code != 200:
                     message = f'Remote input data zip archive "{input_data_zip_archive_location}" not found, ping returned a {remote_zip_archive_ping_response_code} response.'

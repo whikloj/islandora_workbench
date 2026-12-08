@@ -60,7 +60,7 @@ class AddMediaTask(Task):
                         self.ctx["log"].error(message)
                         raise WorkbenchValidationException(message)
                     try:
-                        validation.validate_media_use_tid_in_additional_files_setting(self.ctx["config"], media_use_tid, additional_file_field)
+                        validation.validate_media_use_tid_in_additional_files_setting(self.ctx, media_use_tid, additional_file_field)
                     except WorkbenchValidationWarning as e:
                         self.ctx["log"].warning(str(e))
 
@@ -135,7 +135,7 @@ class AddMediaTask(Task):
 
             # Verify that all media bundles/types exist.
             if "file" in row and len(row["file"]) != 0:
-                media_type = set_media_type(self.ctx["config"], row["file"], "file", row)
+                media_type = set_media_type(self.ctx, row["file"], "file", row)
                 validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, self.field_configs["entity_field_definitions"])
 
             if "additional_files" in self.config_keys and len(self.ctx["config"]["additional_files"]) > 0:
@@ -168,7 +168,7 @@ class AddMediaTask(Task):
 
                     # Now validate the media type and bundles for each additional file fields.
                     if len(row[additional_file_field].strip()) > 0:
-                        media_type = set_media_type(self.ctx["config"], row[additional_file_field], additional_file_field, row)
+                        media_type = set_media_type(self.ctx, row[additional_file_field], additional_file_field, row)
                         validate_media_type_and_extensions(self.ctx, row[additional_file_field].strip(), media_type, self.field_configs["entity_field_definitions"])
 
     def finish_check(self):

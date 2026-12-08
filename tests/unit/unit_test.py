@@ -480,96 +480,102 @@ class TestSetMediaType:
         with open(type_config_file_path, "r") as f:
             single_type_config_file_contents = f.read()
         self.single_type_config_yaml = yaml.load(single_type_config_file_contents)
+        self.ctx = {
+            "log": TestReporter(),
+            "config": {}
+        }
+
 
     def test_multi_types_set_media_type(self):
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.txt"
+        self.ctx["config"] = self.multi_types_config_yaml
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.txt", "file", fake_csv_record
+            self.ctx, "/tmp/foo.txt", "file", fake_csv_record
         )
         assert res == "sometextmedia"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.tif"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.tif", "file", fake_csv_record
+            self.ctx, "/tmp/foo.tif", "file", fake_csv_record
         )
         assert res == "file"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.tif"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foocaps.TIF", "file", fake_csv_record
+            self.ctx, "/tmp/foocaps.TIF", "file", fake_csv_record
         )
         assert res == "file"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.mp4"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.mp4", "file", fake_csv_record
+            self.ctx, "/tmp/foo.mp4", "file", fake_csv_record
         )
         assert res == "video"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.mp4"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foocaps.MP4", "file", fake_csv_record
+            self.ctx, "/tmp/foocaps.MP4", "file", fake_csv_record
         )
         assert res == "video"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.png"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.png", "file", fake_csv_record
+            self.ctx, "/tmp/foo.png", "file", fake_csv_record
         )
         assert res == "image"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.pptx"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.pptx", "file", fake_csv_record
+            self.ctx, "/tmp/foo.pptx", "file", fake_csv_record
         )
         assert res == "document"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.pptx"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.Pptx", "file", fake_csv_record
+            self.ctx, "/tmp/foo.Pptx", "file", fake_csv_record
         )
         assert res == "document"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.xxx"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.xxx", "file", fake_csv_record
+            self.ctx, "/tmp/foo.xxx", "file", fake_csv_record
         )
         assert res == "file"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.wp"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.wp", "file", fake_csv_record
+            self.ctx, "/tmp/foo.wp", "file", fake_csv_record
         )
         assert res == "document"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.ogg"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/foo.ogg", "file", fake_csv_record
+            self.ctx, "/tmp/foo.ogg", "file", fake_csv_record
         )
         assert res == "video"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/xxx.foo"
         res = utils.set_media_type(
-            self.multi_types_config_yaml, "/tmp/xxx.foo", "file", fake_csv_record
+            self.ctx, "/tmp/xxx.foo", "file", fake_csv_record
         )
         assert res == "foomedia"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "https://youtu.be/xxxx"
         res = utils.set_media_type(
-            self.multi_types_config_yaml,
+            self.ctx,
             "https://youtu.be/xxxx",
             "file",
             fake_csv_record,
@@ -579,7 +585,7 @@ class TestSetMediaType:
         fake_csv_record = dict()
         fake_csv_record["file"] = "https://vimeo.com/xxxx"
         res = utils.set_media_type(
-            self.multi_types_config_yaml,
+            self.ctx,
             "https://vimeo.com/xxxx",
             "file",
             fake_csv_record,
@@ -589,8 +595,9 @@ class TestSetMediaType:
     def test_single_type_set_media_type(self):
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.xxx"
+        self.ctx["config"] = self.single_type_config_yaml
         res = utils.set_media_type(
-            self.single_type_config_yaml, "/tmp/foo.xxx", "file", fake_csv_record
+            self.ctx, "/tmp/foo.xxx", "file", fake_csv_record
         )
         assert res == "barmediatype"
 
@@ -1237,20 +1244,21 @@ class TestGetPreprocessedFilePath:
         )
         node_csv_record["title"] = "Test Title"
 
-
-        config = {
-            "task": "create",
-            "id_field": "id",
-            "oembed_providers": [],
-            "temp_dir": tempfile.gettempdir(),
-            "field_for_remote_filename": False,
+        ctx = {
+            "config": {
+                "task": "create",
+                "id_field": "id",
+                "oembed_providers": [],
+                "temp_dir": tempfile.gettempdir(),
+            },
+            "log": TestReporter()
         }
 
         path = get_preprocessed_file_path(
-            config, "file", node_csv_record
+            ctx, "file", node_csv_record
         )
         expected_path = os.path.join(
-            config["temp_dir"], node_csv_record["id"], "test-filename.jpg"
+            ctx["config"]["temp_dir"], node_csv_record["id"], "test-filename.jpg"
         )
         assert path == expected_path
 
@@ -1270,12 +1278,16 @@ class TestGetPreprocessedFilePath:
             "field_for_remote_filename": False,
             "use_node_title_for_remote_filename": True,
         }
+        ctx = {
+            "config": config,
+            "log": TestReporter()
+        }
 
         path = utils.get_preprocessed_file_path(
-            config, "file", node_csv_record
+            ctx, "file", node_csv_record
         )
         expected_path = os.path.join(
-            config["temp_dir"], node_csv_record["id"], "Test_Title.jpg"
+            ctx["config"]["temp_dir"], node_csv_record["id"], "Test_Title.jpg"
         )
         assert path == expected_path
 
@@ -1295,12 +1307,15 @@ class TestGetPreprocessedFilePath:
             "field_for_remote_filename": False,
             "use_nid_in_remote_filename": True,
         }
-
+        ctx = {
+            "config": config,
+            "log": TestReporter()
+        }
         path = utils.get_preprocessed_file_path(
-            config, "file", node_csv_record, node_id=456
+            ctx, "file", node_csv_record, node_id=456
         )
         expected_path = os.path.join(
-            config["temp_dir"], node_csv_record["id"], "456.jpg"
+            ctx["config"]["temp_dir"], node_csv_record["id"], "456.jpg"
         )
         assert path == expected_path
 
@@ -1321,12 +1336,16 @@ class TestGetPreprocessedFilePath:
             "field_for_remote_filename": False,
             "field_for_remote_filename": "field_description",
         }
+        ctx = {
+            "config": config,
+            "log": TestReporter()
+        }
 
         path = utils.get_preprocessed_file_path(
-            config, "file", node_csv_record, node_id=456
+            ctx, "file", node_csv_record, node_id=456
         )
         expected_path = os.path.join(
-            config["temp_dir"],
+            ctx["config"]["temp_dir"],
             node_csv_record["id"],
             "A_description_used_for_testing.jpg",
         )
@@ -1673,32 +1692,30 @@ class TestGeneralTests:
     def setup(self, setup_class):
         """Sets up a fresh base config dictionary for each test."""
         self.ctx = dict()
-        self.base_config_object = setup_class["base_config_object"]
         self.config_file_name = setup_class["config_file_name"]
-        self.ctx["config"] = self.base_config_object.get_config()
+        self.ctx["config"] = setup_class["base_config_object"].get_config()
         self.ctx["log"] = TestReporter()
         self.ctx["INTEGRATION_MODULE_VERSION"] = "1.0.0"
         self.ctx["response_time_tracker"] = ResponseTimeTracker(self.ctx)
-        self.base_config = self.base_config_object.get_config()
 
     def test_node_only(self, setup):
         """Tests that create_file returns None if nodes_only is set in config."""
-        self.base_config["nodes_only"] = True
+        self.ctx["config"]["nodes_only"] = True
         res = file.create_file(
-            self.base_config,
+            self.ctx,
             "/some/filename.txt",
             "field_file",
-            collections.OrderedDict({}),
+            {},
             "123",
         )
         assert res is None
 
     def test_field_field_is_zero_length_string(self, setup):
         """Tests that create_file returns None if the file field is a zero-length string."""
-        csv_record = collections.OrderedDict()
+        csv_record = dict()
         csv_record["field_file"] = ""
         res = file.create_file(
-            self.base_config,
+            self.ctx,
             "/some/filename.txt",
             "field_file",
             csv_record,
@@ -1714,7 +1731,7 @@ class TestGeneralTests:
         csv_record["field_file"] = "test_file_missing.txt"
         csv_record["id"] = "123"
         res = file.create_file(
-            self.base_config,
+            self.ctx,
             "https://example.com/test_file_missing.txt",
             "field_file",
             csv_record,
@@ -1728,7 +1745,7 @@ class TestGeneralTests:
         csv_record["field_file"] = "/some/nonexistent/filename.txt"
         csv_record["id"] = "123"
         res = file.create_file(
-            self.base_config,
+            self.ctx,
             "/some/nonexistent/filename.txt",
             "field_file",
             csv_record,
@@ -1742,7 +1759,7 @@ class TestGeneralTests:
         csv_record["field_file"] = "relative/nonexistent/filename.txt"
         csv_record["id"] = "123"
         res = file.create_file(
-            self.base_config,
+            self.ctx,
             "relative/nonexistent/filename.txt",
             "field_file",
             csv_record,
@@ -1754,9 +1771,9 @@ class TestGeneralTests:
         """Tests that set_media_type returns the media_type defined in config."""
         csv_record = dict()
         csv_record["id"] = "123"
-        self.base_config["media_type"] = "json"
+        self.ctx["config"]["media_type"] = "json"
         res = utils.set_media_type(
-            self.base_config,
+            self.ctx,
             self.config_file_name,
             "field_file",
             csv_record,
@@ -1767,7 +1784,7 @@ class TestGeneralTests:
         """Tests that set_media_type returns 'file' if media_type is not defined in config."""
         csv_record = dict()
         res = utils.set_media_type(
-            self.base_config,
+            self.ctx,
             self.config_file_name,
             "field_file",
             csv_record,
@@ -1879,8 +1896,8 @@ class TestGeneralTests:
 
         assert result == 200
         expected_url = (
-            f"{self.base_config['host']}/entity/entity_form_display/"
-            f"node.{self.base_config['content_type']}.default?_format=json"
+            f"{self.ctx['config']['host']}/entity/entity_form_display/"
+            f"node.{self.ctx['config']['content_type']}.default?_format=json"
         )
         mock_issue_request.assert_called_with(self.ctx, "GET", expected_url)
 

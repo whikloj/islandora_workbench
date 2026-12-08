@@ -43,7 +43,7 @@ class WorkbenchConfig:
         self.args = args
         self.args.config = os.path.expanduser(self.args.config)
         # Generate a basic logger before we have the full config, so we can log errors in the config file.
-        generate_logger({"log_file_path": "workbench.log"})
+        self.logger = generate_logger({"log_file_path": "workbench.log"})
         self.path_check()
         self.user_mods = self.get_user_config()
         if "password" not in self.user_mods and "username" in self.user_mods:

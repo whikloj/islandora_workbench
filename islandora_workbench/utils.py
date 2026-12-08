@@ -857,27 +857,27 @@ def parents_first_order(ids: list[str], parents: list[str]) -> list[int]:
     return order
 
 
-def ping_remote_file(config: dict, url: str) -> int:
+def ping_remote_file(ctx: dict, url: str) -> int:
     """Ping remote file, but logging, exiting, etc. happens in caller, except on requests error.
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing configuration, logging and other relevant information.
     url : str
         URL of remote file to be pinged.
     Returns
     -------
     int: Status code of the remote URL
     """
-    headers = {"User-Agent": config["user_agent"]}
-    cookies = {config["remote_file_cookie_name"]: config["remote_file_cookie_value"]}
+    headers = {"User-Agent": ctx["config"]["user_agent"]}
+    cookies = {ctx["config"]["remote_file_cookie_name"]: ctx["config"]["remote_file_cookie_value"]}
 
     sections = urllib.parse.urlparse(url)
     try:
         response = requests.head(
             url,
             allow_redirects=True,
-            verify=config["secure_ssl_only"],
+            verify=ctx["config"]["secure_ssl_only"],
             headers=headers,
             cookies=cookies,
         )
@@ -892,9 +892,9 @@ def ping_remote_file(config: dict, url: str) -> int:
             + url
             + ". Please verify that URL and check your network connection."
         )
-        logging.error(message)
-        logging.error(error)
-        sys.exit("Error: " + message)
+        ctx["log"].error(message)
+        ctx["log"].error(error, log_only=True)
+        raise WorkbenchException("Error: " + message)
 
 
 def get_registered_media_extensions(

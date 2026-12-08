@@ -5,7 +5,7 @@ import re
 import sys
 import time
 import urllib.parse
-from typing import Union, Optional
+from typing import Union, Optional, Literal
 from urllib.parse import urlparse
 
 import requests
@@ -497,37 +497,35 @@ def ping_media(
         return False
 
 
-def get_term_name(config: dict, term_id: Union[int, str]) -> Union[str, bool]:
+def get_term_name(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
     """Get the term's name and return it. If the term doesn't exist, return False.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param term_id: int|string - The term ID.
     :return: str|bool - The term name, or False if the term doesn't exist.
     """
-    url = config["host"] + "/taxonomy/term/" + str(term_id).strip() + "?_format=json"
-    response = issue_request(config, "GET", url)
+    url = f'{ctx["config"]["host"]}/taxonomy/term/{str(term_id).strip()}?_format=json'
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         term_data = response.json()
         return term_data["name"][0]["value"]
     else:
-        logging.warning(
-            'Query for term ID "%s" returned a %s status code',
-            term_id,
-            response.status_code,
+        ctx["log"].warning(
+            f'Query for term ID "{term_id}" returned a {response.status_code} status code.'
         )
         return False
 
 
-def get_term_uri(config: dict, term_id: Union[int, str]) -> Union[str, None, bool]:
+def get_term_uri(ctx: dict, term_id: Union[int, str]) -> Union[str, None, bool]:
     """Get the term's URI and return it. If the term or URI doesn't exist, return False.
     If the term has no URI, return None.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param term_id: int|string - The term ID.
     :return: str|bool|None - The term URI, or None if there isn't one or False if the term doesn't exist.
     """
-    url = config["host"] + "/taxonomy/term/" + str(term_id).strip() + "?_format=json"
-    response = issue_request(config, "GET", url)
+    url = f'{ctx["config"]["host"]}/taxonomy/term/{str(term_id).strip()}?_format=json'
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         term_data = response.json()
         if "field_external_uri" in term_data:
@@ -537,42 +535,37 @@ def get_term_uri(config: dict, term_id: Union[int, str]) -> Union[str, None, boo
             uri = term_data["field_authority_link"][0]["uri"]
             return uri
         else:
-            logging.warning(
-                'Query for term ID "%s" does not have either a field_authority_link or field_exteral_uri field.',
-                term_id,
+            ctx["log"].warning(
+                f'Query for term ID "{term_id}" does not have either a field_authority_link or field_exteral_uri field.'
             )
             return None
     else:
-        logging.warning(
-            'Query for term ID "%s" returned a %s status code',
-            term_id,
-            response.status_code,
+        ctx["log"].warning(
+            f'Query for term ID "{term_id}" returned a {response.status_code} status code.'
         )
         return False
 
 
 @cached(
     cache=LFUCache(maxsize=20),
-    key=lambda config, term_id: hashkey(config["host"], term_id),
+    key=lambda ctx, term_id: hashkey(ctx["config"]["host"], term_id),
 )
-def get_term_vocab(config: dict, term_id: Union[int, str]) -> Union[str, bool]:
+def get_term_vocab(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
     """Get the term's parent vocabulary ID and return it. If the term doesn't
     exist, return False.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param term_id: int|string - The term ID.
     :return: str|bool - The vocabulary ID, or False if the term doesn't exist.
     """
-    url = config["host"] + "/taxonomy/term/" + str(term_id).strip() + "?_format=json"
-    response = issue_request(config, "GET", url)
+    url = f'{ctx["config"]["host"]}/taxonomy/term/{str(term_id).strip()}?_format=json'
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         term_data = response.json()
         return term_data["vid"][0]["target_id"]
     else:
-        logging.warning(
-            'Query for term ID "%s" returned a %s status code',
-            term_id,
-            response.status_code,
+        ctx["log"].warning(
+            f'Query for term ID "{term_id}" returned a {response.status_code} status code'
         )
         return False
 
@@ -685,23 +678,23 @@ def find_term_in_vocab(
 
 
 def get_all_representations_of_term(
-    config: dict,
-    vocab_id: str = None,
-    name: str = None,
-    term_id: int = None,
-    uri: str = None,
+    ctx: dict,
+    vocab_id: Optional[str] = None,
+    name: Optional[str] = None,
+    term_id: Optional[int] = None,
+    uri: Optional[str] = None,
 ) -> Union[dict, bool]:
     """Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
-    vocab_id: string
+    ctx : dict
+        The context dictionary containing the configuration and other relevant information.
+    vocab_id: string, optional
         The vocabulary ID to use in the query to find the term. Required if 'name' is the other arguments.
-    name: string
+    name: string, optional
         The term name.
-    term_id: int
+    term_id: int, optional
         The term ID. Does not require any other named arguments, since term IDs are unique.
-    uri: string
+    uri: string, optional
         The term URI. Does not require any other named arguments, since term IDs (in theory) are unique.
     Returns
     -------
@@ -710,60 +703,57 @@ def get_all_representations_of_term(
         information to get all representations of the term.
     """
     if term_id is not None and value_is_numeric(term_id):
-        name = get_term_name(config, term_id)
-        uri = get_term_uri(config, term_id)
+        name = get_term_name(ctx, term_id)
+        uri = get_term_uri(ctx, term_id)
     elif name is not None:
         if vocab_id is None:
             return False
-        term_id = find_term_in_vocab(config, vocab_id, name)
-        uri = get_term_uri(config, term_id)
+        term_id = find_term_in_vocab(ctx, vocab_id, name)
+        uri = get_term_uri(ctx, term_id)
     elif uri is not None:
-        term_id = get_term_id_from_uri(config, uri)
-        name = get_term_name(config, term_id)
+        term_id = get_term_id_from_uri(ctx, uri)
+        name = get_term_name(ctx, term_id)
 
     return {"term_id": term_id, "name": name, "uri": uri}
 
 
-def send_to_term_endpoint(config: dict, term: dict):
+def send_to_term_endpoint(ctx: dict, term: dict):
     """Sends a term to the Drupal taxonomy/term endpoint.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param term: dict - The term to create.
     :return: int|False - The term ID if the term was created, False otherwise.
     """
-    term_endpoint = config["host"] + "/taxonomy/term?_format=json"
+    term_endpoint = ctx["config"]["host"] + "/taxonomy/term?_format=json"
     headers = {"Content-Type": "application/json"}
-    response = issue_request(config, "POST", term_endpoint, headers, term, None)
+    response = issue_request(ctx, "POST", term_endpoint, headers, term, None)
     if response.status_code == 201:
         term_response_body = response.json()
         tid = term_response_body["tid"][0]["value"]
-        if (config["task"] == "create" or config["task"] == "update") and config[
+        if (ctx["config"]["task"] == "create" or ctx["config"]["task"] == "update") and ctx["config"][
             "log_term_creation"
         ] is True:
-            logging.info(
-                'Term %s ("%s") added to vocabulary "%s".', tid, term["name"][0]["value"], term["vid"][0]["target_id"]
+            ctx["log"].info(
+                f'Term {tid} ("{term["name"][0]["value"]}") added to vocabulary "{term["vid"][0]["target_id"]}".'
             )
-        if config["task"] == "create_terms":
-            logging.info(
-                'Term %s ("%s") added to vocabulary "%s".', tid, term["name"][0]["value"], term["vid"][0]["target_id"]
+        if ctx["config"]["task"] == "create_terms":
+            ctx["log"].info(
+                f'Term {tid} ("{term["name"][0]["value"]}") added to vocabulary "{term["vid"][0]["target_id"]}".'
             )
         return tid
     else:
-        logging.warning(
-            "Term '%s' not created, HTTP response code was %s, response body was %s.",
-            term["name"][0]["value"],
-            response.status_code,
-            response.text,
+        ctx["log"].warning(
+            f"Term '{term['name'][0]['value']}' not created, see log for more details.",
+            log_message=f"Term '{term['name'][0]['value']}' not created, HTTP response code was {response.status_code}, response body was {response.text}."
         )
-        logging.error(
-            'JSON request body used in previous POST to "%s" was %s.',
-            term_endpoint,
-            term,
+        ctx["log"].error(
+            f'JSON request body used in previous POST to "{term_endpoint}" was {term}.', log_only=True
         )
 
         return False
 
 
+# todo: no current use of this function.
 def get_term_uuid(config: dict, term_id: Union[int, str]) -> str:
     """Given a term ID, get the term's UUID.
     Parameters
@@ -779,33 +769,30 @@ def get_term_uuid(config: dict, term_id: Union[int, str]) -> str:
     return uuid
 
 
-def create_url_alias(config: dict, node_id: Union[int, str], url_alias: str) -> None:
+def create_url_alias(ctx: dict, node_id: Union[int, str], url_alias: str) -> None:
     """Creates a URL alias for the given node ID.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param node_id: int|string - The node ID.
     :param url_alias: string - The desired URL alias.
     """
-    json = {
+    json_params = {
         "path": [{"value": "/node/" + str(node_id)}],
         "alias": [{"value": url_alias}],
     }
 
     headers = {"Content-Type": "application/json"}
     response = issue_request(
-        config,
+        ctx,
         "POST",
-        config["host"] + "/entity/path_alias?_format=json",
+        ctx["config"]["host"] + "/entity/path_alias?_format=json",
         headers,
-        json,
+        json_params,
         None,
     )
     if response.status_code != 201:
-        logging.error(
-            "URL alias '%s' not created for node %s, HTTP response code was %s (it might already exist).",
-            url_alias,
-            config["host"] + "/node/" + str(node_id),
-            response.status_code,
+        ctx["log"].error(
+            f"URL alias '{url_alias}' not created for node {ctx['config']['host']}/node/{node_id}, HTTP response code was {response.status_code} (it might already exist)."
         )
 
 
@@ -870,13 +857,13 @@ def get_tid_from_term_url_alias(ctx: dict, url_alias: str) -> Union[int, bool]:
         term = json.loads(response.text)
         return term["tid"][0]["value"]
 
-def ping_uid(config: dict, uid: Union[int, str]) -> bool:
+def ping_uid(ctx: dict, uid: Union[int, str]) -> bool:
     """Ping the user to see if it exists.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings.
+    ctx : dict
+        The context dictionary containing the configuration and other relevant information.
     uid : int|str
         User ID of the user to be pinged. Could be a numeric user ID or a full URL to the user.
 
@@ -885,15 +872,15 @@ def ping_uid(config: dict, uid: Union[int, str]) -> bool:
     boolean
         True if the user exists, False if not.
     """
-    url = config["host"] + "/user/" + str(uid) + "?_format=json"
-    response = issue_request(config, "GET", url)
+    url = f'{ctx["config"]["host"]}/user/{uid}?_format=json'
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         return True
     else:
         return False
 
 
-def get_drupal_core_version(ctx: dict) -> Union[str, bool]:
+def get_drupal_core_version(ctx: dict) -> Union[str, Literal[False]]:
     """Get Drupal's version number.
 
     Parameters
@@ -979,15 +966,15 @@ def patch_image_alt_text(
     return patch_media_response.status_code
 
 
-def get_term_field_values(config: dict, term_id: str):
+def get_term_field_values(ctx: dict, term_id: str):
     """Get a term's field data so we can use it during PATCH updates,
     which replace a field's values.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param term_id: string - The term ID whose field data is being requested.
     """
-    url = config["host"] + "/taxonomy/term/" + term_id + "?_format=json"
-    response = issue_request(config, "GET", url)
+    url = f'{ctx["config"]["host"]}/taxonomy/term/{term_id}?_format=json'
+    response = issue_request(ctx, "GET", url)
     term_fields = response.json()
     return term_fields
 
@@ -1004,12 +991,12 @@ def check_drupal_core_version(ctx: dict) -> None:
     None
     """
     drupal_core_version = get_drupal_core_version(ctx)
-    if drupal_core_version is not False:
-        core_version_number = convert_semver_to_number(drupal_core_version)
-    else:
+    if drupal_core_version is False:
         message = "Workbench cannot determine Drupal's version number."
         ctx["log"].error(message)
         raise WorkbenchException(f"Error: {message}")
+
+    core_version_number = convert_semver_to_number(drupal_core_version)
     if core_version_number < tuple([8, 6]):
         message = (
             f"Media creation in your version of Drupal ({drupal_core_version}) is less reliable than in Drupal 8.6 or higher."
@@ -1017,11 +1004,11 @@ def check_drupal_core_version(ctx: dict) -> None:
         ctx["log"].warning(message)
 
 
-def service_file_present(config: dict, input_str: str) -> bool:
+def service_file_present(ctx: dict, input_str: str) -> bool:
     """Checks whether the input string contains the ServiceFile use term,
     or its ID or URI.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param input_str: string - The input string to check.
     :return: bool - True if the ServiceFile use term is present, False if not.
     """
@@ -1035,7 +1022,7 @@ def service_file_present(config: dict, input_str: str) -> bool:
             if get_term_uri(config, candidate) == service_uri:
                 return True
         name_data = get_all_representations_of_term(
-            config, vocab_id="islandora_media_use", name=candidate
+            ctx, vocab_id="islandora_media_use", name=candidate
         )
         if name_data["uri"] and name_data["uri"] == service_uri:
             return True

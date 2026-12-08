@@ -114,7 +114,7 @@ class UpdateMediaTask(Task):
 
         # At this point we have the node ID of the parent node of the media.
         # We use this with the create_file function to create the media file on the server.
-        file_id = create_file(self.ctx["config"], row["file"], "file", row, node_id)
+        file_id = create_file(self.ctx, row["file"], "file", row, node_id)
         if file_id is False or file_id is None:  # If the file ID is invalid, skip this row.
             self.ctx["log"].error(
                 f"Failed to create file for media ID {media_id}. Skipping this row."
@@ -148,7 +148,7 @@ class UpdateMediaTask(Task):
 
                 # From the track file path, we can upload the file to the server and get the file ID.
                 file_id = create_file(
-                    self.ctx["config"], track_filepath, self.ctx["config"]["media_track_file_fields"][media_type], row, node_id
+                    self.ctx, track_filepath, self.ctx["config"]["media_track_file_fields"][media_type], row, node_id
                 )
                 if not file_id:
                     self.ctx["log"].error(
@@ -195,7 +195,7 @@ class UpdateMediaTask(Task):
 
                 else:  # User has specified a numeric media use tid
                     # Check if the media use term exists by pinging it
-                    if not ping_term(self.ctx["config"], media_tid):
+                    if not ping_term(self.ctx, media_tid):
                         self.ctx["log"].error(
                             f"Media use term {media_tid} not found or not accessible, skipping updating media.",
                         )

@@ -169,7 +169,7 @@ class CreateFromFilesTask(Task):
                 "title": filename_without_extension,
                 "file": file_path
             }
-            media_type = set_media_type(self.ctx["config"], file_path, "file", fake_csv_record)
+            media_type = set_media_type(self.ctx, file_path, "file", fake_csv_record)
 
             if media_type == "image":
                 fake_csv_record["image_alt_text"] = filename_without_extension
@@ -184,7 +184,7 @@ class CreateFromFilesTask(Task):
                 )
 
             if self.ctx["config"]["progress_bar"] is True:
-                self.ctx["progress_bar"].updateAmount(1)
+                self.ctx["progress_bar"].updateAmount(row_number)
 
     def check_row(self, row: Union[dict, str], row_number: int):
         # No CSV so no row checking for create_from_files.

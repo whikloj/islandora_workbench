@@ -9,7 +9,7 @@ from typing import Union, Any, Generator
 import edtf_validate.valid_edtf
 
 from islandora_workbench.data_io.csv.csv_reader import CsvReader
-from islandora_workbench.exceptions import WorkbenchValidationException
+from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchValidationWarning
 
 from islandora_workbench.utils import value_is_numeric, get_field_vocabularies
 from islandora_workbench.drupal.client import ping_url_alias, get_term_vocab, find_term_in_vocab, \
@@ -237,20 +237,20 @@ def validate_url_aliases_action(
 
 
 def validate_node_uid_action(
-    config: dict, row: dict[Union[str, Any], Union[str, Any]]
+    ctx: dict, row: dict[Union[str, Any], Union[str, Any]]
 ) -> None:
     """Checks that the user identified in the 'uid' field of the given CSV row exists
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param row: dict - The CSV row.
 
     :raise WorkbenchValidationException: If the user identified in the 'uid' field does not exist in the target Drupal.
     """
     if "uid" in row.values():
         field_value = row["uid"]
-        if len(field_value) > 0 and ping_uid(config, field_value) is False:
+        if len(field_value) > 0 and ping_uid(ctx, field_value) is False:
             message = (
-                f'CSV field "uid" in record with ID {row[config["id_field"]]} contains a user ID "{field_value}" that does not exist in the target Drupal.'
+                f'CSV field "uid" in record with ID {row[ctx["config"]["id_field"]]} contains a user ID "{field_value}" that does not exist in the target Drupal.'
             )
             raise WorkbenchValidationException(message)
 
@@ -429,7 +429,7 @@ def validate_taxonomy_reference_value_action(
                 field_value = field_value.strip()
                 term_in_vocabs = False
                 for vocab_id in this_fields_vocabularies:
-                    term_vocab = get_term_vocab(ctx["config"], field_value)
+                    term_vocab = get_term_vocab(ctx, field_value)
                     if term_vocab == vocab_id:
                         term_in_vocabs = True
                         break
@@ -447,7 +447,7 @@ def validate_taxonomy_reference_value_action(
             elif field_value.startswith("http"):
                 tid_from_uri = get_term_id_from_uri(ctx, field_value)
                 if value_is_numeric(tid_from_uri):
-                    term_vocab = get_term_vocab(ctx["config"], tid_from_uri)
+                    term_vocab = get_term_vocab(ctx, tid_from_uri)
                     term_in_vocabs = (
                         term_vocab != False and term_vocab in this_fields_vocabularies
                     )
@@ -1575,7 +1575,7 @@ def validate_taxonomy_reference_value(
             field_value = field_value.strip()
             term_in_vocabs = False
             for vocab_id in this_fields_vocabularies:
-                term_vocab = get_term_vocab(ctx["config"], field_value)
+                term_vocab = get_term_vocab(ctx, field_value)
                 if term_vocab == vocab_id:
                     term_in_vocabs = True
             if term_in_vocabs is False:
@@ -1607,7 +1607,7 @@ def validate_taxonomy_reference_value(
             field_value = field_value.strip()
             tid_from_uri = get_term_id_from_uri(ctx, field_value)
             if value_is_numeric(tid_from_uri):
-                term_vocab = get_term_vocab(ctx["config"], tid_from_uri)
+                term_vocab = get_term_vocab(ctx, tid_from_uri)
                 term_in_vocabs = False
                 for vocab_id in this_fields_vocabularies:
                     if term_vocab == vocab_id:
@@ -2287,19 +2287,19 @@ def validate_media_use_tids_in_csv_action(ctx: dict, row: dict) -> None:
 
 
 def validate_media_use_tid_in_additional_files_setting(
-    config: dict, media_use_tid_value: Union[int, str], additional_field_name: str
+    ctx: dict, media_use_tid_value: Union[int, str], additional_field_name: str
 ) -> None:
     """Validate whether the term ID registered in the "additional_files" config setting
     is in the Islandora Media Use vocabulary.
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing configuration settings and logging.
     :param media_use_tid_value: int or str - The term ID, term name, or term URI to validate.
     :param additional_field_name: str - The name of the field in the "additional_files" config setting.
     :raise WorkbenchValidationException: If the term ID, term name, or term URI is not found in the Islandora Media Use vocabulary.
     :raise WorkbenchValidationWarning: If the term ID, term name, or term URI is found in the Islandora Media Use vocabulary but may conflict with derivative media.
     """
     media_use_tids = []
-    if config["subdelimiter"] in str(media_use_tid_value):
-        media_use_tids = str(media_use_tid_value).split(config["subdelimiter"])
+    if ctx["config"]["subdelimiter"] in str(media_use_tid_value):
+        media_use_tids = str(media_use_tid_value).split(ctx["config"]["subdelimiter"])
     else:
         media_use_tids.append(media_use_tid_value)
 
@@ -2307,22 +2307,22 @@ def validate_media_use_tid_in_additional_files_setting(
         if not value_is_numeric(media_use_tid) and media_use_tid.strip().startswith(
             "http"
         ):
-            media_use_tid = get_term_id_from_uri(config, media_use_tid.strip())
+            media_use_tid = get_term_id_from_uri(ctx, media_use_tid.strip())
         elif not value_is_numeric(media_use_tid) and not media_use_tid.strip().startswith(
             "http"
         ):
             media_use_tid = find_term_in_vocab(
-                config, "islandora_media_use", media_use_tid.strip()
+                ctx, "islandora_media_use", media_use_tid.strip()
             )
 
         term_endpoint = (
-            config["host"]
+            ctx["config"]["host"]
             + "/taxonomy/term/"
             + str(media_use_tid).strip()
             + "?_format=json"
         )
         headers = {"Content-Type": "application/json"}
-        response = issue_request(config, "GET", term_endpoint, headers)
+        response = issue_request(ctx, "GET", term_endpoint, headers)
         if response.status_code == 404:
             message = (
                 'Term ID "'

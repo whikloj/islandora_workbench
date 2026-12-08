@@ -418,4 +418,4 @@ class UpdateTask(Task):
 
             # If 'url_alias' is in the CSV, create the alias.
             if "url_alias" in row and len(row["url_alias"]) > 0:
-                create_url_alias(self.ctx["config"], row["node_id"], row["url_alias"])
+                create_url_alias(self.ctx, row["node_id"], row["url_alias"])

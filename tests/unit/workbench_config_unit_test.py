@@ -1,17 +1,18 @@
 import os
-import sys
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 import argparse
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent.parent))
-from WorkbenchConfig import WorkbenchConfig
+import pytest
+
+from islandora_workbench.config import WorkbenchConfig
+from islandora_workbench.exceptions import WorkbenchException
 
 
-class TestWorkbenchConfig(unittest.TestCase):
+class TestWorkbenchConfig:
 
-    def setUp(self) -> None:
+    @pytest.fixture(autouse=True)
+    def setup(self) -> None:
         parser = argparse.ArgumentParser()
         parser.add_argument(
             "--config", required=True, help="Configuration file to use."
@@ -41,126 +42,95 @@ class TestWorkbenchConfig(unittest.TestCase):
             "--version", action="version", version="Islandora Workbench 0.0.0"
         )
         self.parser = parser
+        self.tests_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-    def test_init_path_check_invalid_file(self):
+    def test_init_path_check_invalid_file(self, caplog):
         test_file_name = "/file/does/not/exist.yml"
 
         args = self.parser.parse_args(["--config", test_file_name])
 
         with (
-            self.assertRaises(SystemExit) as exit_return,
-            patch("WorkbenchConfig.logging") as mocked_logging,
+            pytest.raises(WorkbenchException) as exit_return
         ):
-
-            mocked_logging.return_value = None
 
             WorkbenchConfig(args)
 
-        error_message = 'Error: Configuration file "' + test_file_name + '" not found.'
-        self.assertEqual(exit_return.exception.code, error_message)
+            error_message = 'Error: Configuration file "' + test_file_name + '" not found.'
+            assert exit_return.value == error_message
+            assert len(caplog.records) == 1
+            assert caplog.records[0].levelname == "ERROR"
+            assert caplog.records[0].message == error_message
 
-        # TODO: check values sent to logger
 
-    def test_init_path_check_valid_file(self):
-        test_file_name = "tests/assets/execute_bootstrap_script_test/config.yml"
-
-        args = self.parser.parse_args(["--config", test_file_name])
-
-        with (
-            patch("sys.exit", side_effect=lambda x: None) as mock_exit,
-            patch("WorkbenchConfig.WorkbenchConfig.path_check") as mocked_path_check,
-            patch("WorkbenchConfig.logging") as mocked_logging,
-        ):
-
-            mocked_path_check.return_value = None
-            mocked_logging.return_value = None
-
-            WorkbenchConfig(args)
-
-            mock_exit.assert_not_called()
-
-        # TODO: check values sent to logger
-
-    def test_get_config_valid_config_file_01(self):
-        test_file_name = (
-            "tests/assets/WorkbenchConfig_test/config_01_create_short_valid.yml"
-        )
+    def test_init_path_check_valid_file(self, caplog):
+        test_file_name =  f"{self.tests_dir}/assets/execute_bootstrap_script_test/config.yml"
 
         args = self.parser.parse_args(["--config", test_file_name])
 
-        with (
-            patch("WorkbenchConfig.WorkbenchConfig.path_check") as mocked_path_check,
-            patch("WorkbenchConfig.logging") as mocked_logging,
-        ):
+        WorkbenchConfig(args)
+        assert len(caplog.records) == 0
 
-            mocked_path_check.return_value = None
-            mocked_logging.return_value = None
+    def test_get_config_valid_config_file_01(self, caplog):
+        test_file_name = f"{self.tests_dir}/assets/WorkbenchConfig_test/config_01_create_short_valid.yml"
 
-            test_config_obj = WorkbenchConfig(args)
+        args = self.parser.parse_args(["--config", test_file_name])
 
-            test_config_dict = test_config_obj.get_config()
+        test_config_obj = WorkbenchConfig(args)
 
-            # checking for config variables set in
-            # tests/assets/execute_bootstrap_script_test/config.yml
-            self.assertEqual(test_config_dict["task"], "create")
-            self.assertEqual(test_config_dict["host"], "https://islandora.io")
-            self.assertEqual(test_config_dict["username"], "admin")
-            self.assertEqual(test_config_dict["password"], "password")
-            # self.assertEqual(test_config_dict['media_type'], 'document')
+        test_config_dict = test_config_obj.get_config()
 
-        # TODO: check values sent to logger
+        # checking for config variables set in
+        # tests/assets/execute_bootstrap_script_test/config.yml
+        assert test_config_dict["task"] == "create"
+        assert test_config_dict["host"] == "https://islandora.io"
+        assert test_config_dict["username"] == "admin"
+        assert test_config_dict["password"] == "password"
+        # self.assertEqual(test_config_dict['media_type'], 'document')
+
+        assert len(caplog.records) == 0
 
     def test_get_config_expanduser_paths(self):
-        test_file_name = (
-            "tests/assets/WorkbenchConfig_test/config_03_expanduser_paths.yml"
-        )
+        test_file_name = f"{self.tests_dir}/assets/WorkbenchConfig_test/config_03_expanduser_paths.yml"
 
         args = self.parser.parse_args(["--config", test_file_name])
 
-        with patch("WorkbenchConfig.logging.basicConfig"):
-            test_config_obj = WorkbenchConfig(args)
-            config = test_config_obj.get_config()
+        test_config_obj = WorkbenchConfig(args)
+        config = test_config_obj.get_config()
 
-            for key, tilde_val in [
-                ("input_dir", "~/workbench_input"),
-                ("log_file_path", "~/workbench.log"),
-                ("export_csv_file_path", "~/export.csv"),
-                ("rollback_dir", "~/rollback"),
-            ]:
-                self.assertFalse(config[key].startswith("~"), f"{key} still contains ~")
-                self.assertEqual(
-                    os.path.normpath(config[key]),
-                    os.path.normpath(os.path.expanduser(tilde_val)),
-                )
-
-            # List-based script paths.
-            self.assertEqual(
-                os.path.normpath(config["bootstrap"][0]),
-                os.path.normpath(os.path.expanduser("~/scripts/bootstrap.sh")),
-            )
-            self.assertEqual(
-                config["bootstrap"][1],
-                "python " + os.path.expanduser("~/scripts/bootstrap.py"),
-            )
-            self.assertEqual(
-                os.path.normpath(config["shutdown"][0]),
-                os.path.normpath(os.path.expanduser("~/scripts/shutdown.sh")),
-            )
-            self.assertEqual(
-                os.path.normpath(config["node_post_create"][0]),
-                os.path.normpath(os.path.expanduser("~/scripts/post_create.sh")),
+        for key, tilde_val in [
+            ("input_dir", "~/workbench_input"),
+            ("log_file_path", "~/workbench.log"),
+            ("export_csv_file_path", "~/export.csv"),
+            ("rollback_dir", "~/rollback"),
+        ]:
+            assert not config[key].startswith("~")
+            assert (
+                os.path.normpath(config[key]) == os.path.normpath(os.path.expanduser(tilde_val))
             )
 
-            # Preprocessor dicts.
-            self.assertEqual(
-                os.path.normpath(config["preprocessors"][0]["field_one"]),
-                os.path.normpath(os.path.expanduser("~/scripts/preprocess.sh")),
-            )
-            self.assertEqual(
-                config["preprocessors"][1]["field_two"],
-                "python " + os.path.expanduser("~/scripts/preprocess.py"),
-            )
+        # List-based script paths.
+        assert (
+            os.path.normpath(config["bootstrap"][0]) ==
+            os.path.normpath(os.path.expanduser("~/scripts/bootstrap.sh"))
+        )
+        assert config["bootstrap"][1] == "python " + os.path.expanduser("~/scripts/bootstrap.py")
 
+        assert (
+            os.path.normpath(config["shutdown"][0]) ==
+            os.path.normpath(os.path.expanduser("~/scripts/shutdown.sh"))
+        )
+        assert (
+            os.path.normpath(config["node_post_create"][0]) ==
+            os.path.normpath(os.path.expanduser("~/scripts/post_create.sh"))
+        )
 
-if __name__ == "__main__":
-    unittest.main()
+        # Preprocessor dicts.
+        assert (
+            os.path.normpath(config["preprocessors"][0]["field_one"]) ==
+            os.path.normpath(os.path.expanduser("~/scripts/preprocess.sh"))
+        )
+        assert (
+            config["preprocessors"][1]["field_two"] ==
+            "python " + os.path.expanduser("~/scripts/preprocess.py")
+        )
+

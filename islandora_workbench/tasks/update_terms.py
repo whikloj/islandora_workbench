@@ -19,9 +19,9 @@ class UpdateTermsTask(CreateTermsTask):
     def process_row(self, row: Union[dict, str], row_number: int):
         if not value_is_numeric(row["term_id"]):
             row["term_id"] = str(
-                find_term_in_vocab(self.ctx["config"], self.ctx["config"]["vocab_id"], row["term_id"])
+                find_term_in_vocab(self.ctx, self.ctx["config"]["vocab_id"], row["term_id"])
             )
-        term_ping_result = ping_term(self.ctx["config"], row["term_id"])
+        term_ping_result = ping_term(self.ctx, row["term_id"])
 
         if not term_ping_result:
             self.ctx["log"].warning(
@@ -38,7 +38,7 @@ class UpdateTermsTask(CreateTermsTask):
             ],
         }
 
-        term_field_values = get_term_field_values(self.ctx["config"], row["term_id"])
+        term_field_values = get_term_field_values(self.ctx, row["term_id"])
 
         if "term_name" in self.ctx["csv"].field_names and row["term_name"].strip() != "":
             term["name"] = [{"value": row["term_name"]}]

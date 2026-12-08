@@ -340,7 +340,7 @@ class CreateTask(Task):
                         self.ctx["log"].error(message)
                         raise WorkbenchValidationException(message)
                     try:
-                        validate_media_use_tid_in_additional_files_setting(self.ctx["config"], media_use_tid, additional_file_field)
+                        validate_media_use_tid_in_additional_files_setting(self.ctx, media_use_tid, additional_file_field)
                     except WorkbenchValidationWarning as e:
                         self.ctx["log"].warning(str(e))
 
@@ -403,7 +403,7 @@ class CreateTask(Task):
 
         try:
             # Validate user IDs in 'uid' field, if present.
-            validate_node_uid_action(self.ctx["config"], row)
+            validate_node_uid_action(self.ctx, row)
         except WorkbenchValidationException as e:
             self.ctx["log"].error(str(e), log_only=True)
             row_level_errors.append(str(e))
@@ -487,7 +487,7 @@ class CreateTask(Task):
                         self.ctx["log"].warning(message)
                         row_level_warnings.append(message)
                     else:
-                        if not ping_remote_file(self.ctx["config"], file_name):
+                        if not ping_remote_file(self.ctx, file_name):
                             message = ('Remote file "' + file_name + '" identified in CSV "file" column for row with ID "' +
                                        row_id + '" not found or not accessible.')
                             self.ctx["log"].error(message)
@@ -565,7 +565,7 @@ class CreateTask(Task):
 
             if "file" in row and len(row["file"]) != 0:
                 media_type = set_media_type(
-                    self.ctx["config"], row["file"].strip(), "file", row
+                    self.ctx, row["file"].strip(), "file", row
                 )
                 field_configs = get_field_definitions(self.ctx["config"], "media", media_type)
                 validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, field_configs)
@@ -1117,7 +1117,7 @@ class CreateTask(Task):
 
             # If 'url_alias' is in the CSV, create the alias.
             if "url_alias" in row and len(row["url_alias"]) > 0:
-                create_url_alias(self.ctx["config"], node_id, row["url_alias"])
+                create_url_alias(self.ctx, node_id, row["url_alias"])
 
             # If the file named in 'file' can't be found.
             if "file" in row and len(row["file"].strip()) > 0:

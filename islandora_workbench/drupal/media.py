@@ -96,13 +96,13 @@ def create_media(
         node_id = get_nid_from_url_alias(config, node_id)
 
     # media_type_for_oembed_check = set_media_type(config, filename, file_fieldname, node_csv_row)
-    media_type = set_media_type(config, filename, file_fieldname, csv_row)
+    media_type = set_media_type(ctx, filename, file_fieldname, csv_row)
 
     if media_type in get_oembed_media_types(config):
         # file_result must be an integer.
         file_result = -1
     else:
-        file_result = create_file(config, filename, file_fieldname, csv_row, node_id)
+        file_result = create_file(ctx, filename, file_fieldname, csv_row, node_id)
 
     if filename.startswith("http"):
         if file_result > 0:
@@ -119,7 +119,7 @@ def create_media(
                 else:
                     csv_row["title"] = title
             filename = get_preprocessed_file_path(
-                config, file_fieldname, csv_row, node_id, False
+                ctx, file_fieldname, csv_row, node_id, False
             )
 
     if isinstance(file_result, int):
@@ -137,11 +137,11 @@ def create_media(
             if value_is_numeric(media_use_term):
                 media_use_tids.append(media_use_term)
             if not value_is_numeric(media_use_term) and media_use_term.strip().startswith("http"):
-                media_use_tids.append(get_term_id_from_uri(config, media_use_term))
+                media_use_tids.append(get_term_id_from_uri(ctx, media_use_term))
             if not value_is_numeric(media_use_term) and not media_use_term.strip().startswith("http"):
                 media_use_tids.append(
                     find_term_in_vocab(
-                        config, "islandora_media_use", media_use_term.strip()
+                        ctx, "islandora_media_use", media_use_term.strip()
                     )
                 )
 
@@ -168,7 +168,7 @@ def create_media(
                 media_name = get_node_title_from_nid(ctx, node_id)
                 if not media_name:
                     message = 'Cannot access node " + node_id + ", so cannot get its title for use in media title. Using oEmbed URL instead.'
-                    logging.warning(message)
+                    ctx["log"].warning(message)
                     media_name = os.path.basename(filename)
         else:
             media_name = os.path.basename(filename)
@@ -181,7 +181,7 @@ def create_media(
                 media_name = get_node_title_from_nid(ctx, node_id)
                 if not media_name:
                     message = 'Cannot access node " + node_id + ", so cannot get its title for use in media title. Using filename instead.'
-                    logging.warning(message)
+                    ctx["log"].warning(message)
                     media_name = os.path.basename(filename)
         elif config["use_nid_in_media_title"]:
             media_name = f"{node_id}-Original File"
@@ -240,7 +240,7 @@ def create_media(
                         file_is_hocr = True
 
             if file_is_hocr is True:
-                media_use_uri = get_term_uri(config, media_use_tids[0])
+                media_use_uri = get_term_uri(ctx, media_use_tids[0])
                 if (
                     media_use_uri == "https://discoverygarden.ca/use#hocr"
                     and file_mimetype == "text/vnd.hocr+html"
@@ -273,11 +273,11 @@ def create_media(
                         {"value": extracted_text_file.read()}
                     )
                 except Exception as e:
-                    logging.error(
+                    ctx["log"].error(
                         f'Extracted text file "{filename}" caused a problem that prevented it from being ingested ({e}).'
                     )
             else:
-                logging.error("Extracted text file %s not found.", filename)
+                ctx["log"].error(f"Extracted text file {filename} not found.")
 
         # WIP on #572: if this is an `add_media` task, add fields in CSV to media_json, being careful to
         # not stomp on existing fields. Block below is copied from create() and needs to be modified to
@@ -406,7 +406,7 @@ def create_media(
                     )
                     try:
                         create_track_file_result = create_file(
-                            config,
+                            ctx,
                             media_track_entry["file_path"],
                             fully_qualified_media_track_field_name,
                             csv_row,
@@ -414,7 +414,7 @@ def create_media(
                         )
                     except Exception as e:
                         media_track_entry_file_path = media_track_entry["file_path"]
-                        logging.error(
+                        ctx["log"].error(
                             f'Media track file "{media_track_entry_file_path}" caused a problem that prevented it from being ingested ({e}).'
                         )
                         continue
@@ -430,7 +430,7 @@ def create_media(
                         )
                         track_file_info = json.loads(track_file_info_response.text)
                         track_file_url = track_file_info["uri"][0]["url"]
-                        logging.info(
+                        ctx["log"].info(
                             f"Media track file {config['host'].rstrip('/')}{track_file_url} created from {media_track_entry['file_path']}."
                         )
                         track_file_data = {
@@ -444,7 +444,7 @@ def create_media(
                         media_track_field_data.append(track_file_data)
                     else:
                         # If there are any failures, proceed with creating the parent media.
-                        logging.error(
+                        ctx["log"].error(
                             f"Media track using {media_track_entry['file_path']} not created; create_file returned {create_track_file_result}."
                         )
 
@@ -466,16 +466,11 @@ def create_media(
                 config, "POST", media_endpoint_path, media_headers, media_json
             )
             if media_response.status_code != 201:
-                logging.error(
-                    'Media not created, POST request to "%s" returned an HTTP status code of "%s" and a response body of %s.',
-                    media_endpoint_path,
-                    media_response.status_code,
-                    media_response.content,
+                ctx["log"].error(
+                    f'Media not created, POST request to "{media_endpoint_path}" returned an HTTP status code of "{media_response.status_code}" and a response body of {media_response.content}.'
                 )
-                logging.error(
-                    'JSON request body used in previous POST to "%s" was %s.',
-                    media_endpoint_path,
-                    media_json,
+                ctx["log"].error(
+                    f'JSON request body used in previous POST to "{media_endpoint_path}" was {media_json}.', log_only=True
                 )
 
             if len(media_use_tids) > 1:
@@ -484,9 +479,8 @@ def create_media(
                     media_id = media_response_body["mid"][0]["value"]
                     patch_media_use_terms(config, media_id, media_type, media_use_tids)
                 else:
-                    logging.error(
-                        "Could not PATCH additional media use terms to media created from '%s' because media ID is not available.",
-                        filename,
+                    ctx["log"].error(
+                        f"Could not PATCH additional media use terms to media created from '{filename}' because media ID is not available."
                     )
 
             # Execute media-specific post-create scripts, if any are configured.
@@ -502,19 +496,19 @@ def create_media(
                         )
                     )
                     if post_task_return_code == 0:
-                        logging.info(
+                        ctx["log"].info(
                             "Post media create script "
                             + command
                             + " executed successfully."
                         )
                     else:
-                        logging.error(
+                        ctx["log"].error(
                             "Post media create script " + command + " failed."
                         )
 
             return media_response.status_code
         except requests.exceptions.RequestException as e:
-            logging.error(e)
+            ctx["log"].error(e)
             return False
 
     elif file_result is False or file_result is None:

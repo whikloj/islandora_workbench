@@ -89,9 +89,8 @@ def row_filter_checks(ctx: dict):
 
 
 def csv_checks(ctx: dict) -> None:
-    """Perform checks on the CSV headers and field names.
+    """Perform checks on the CSV headers and field names. This is the main entry point for calling most of the checks in this module.
     :param ctx: The context to use.
-
     :return: None
     """
     csv = ctx["csv"]
@@ -101,7 +100,7 @@ def csv_checks(ctx: dict) -> None:
     row_filter_checks(ctx)
 
 def check_row_field_count(ctx: dict, row: dict, row_number: int) -> None:
-    """Check that the number of fields in the row matches the number of headers in the CSV.
+    """Check that the number of fields in the row matches the number of headers in the CSV. This is not called by csv_checks() because it is called for each row in the CSV in tasks/base.py.
 
     :param ctx: The context to use.
     :param row: The current row being checked.
@@ -135,6 +134,10 @@ class ParentPrecedesChildCheck:
         self.pending = []       # list of tuples (row_number, row_id, parent_id)
 
     def visit(self, n: int, row: dict):
+        """Visit a row in the CSV and check if its parent ID has been seen before.
+        :param n: The row number (1-based) of the current row.
+        :param row: The current row being checked.
+        """
         row_id = row[self.id_field].strip()
         parent = row.get(self.parent_field, "").strip()
         if parent and parent not in self.seen:
@@ -142,6 +145,9 @@ class ParentPrecedesChildCheck:
         self.seen.setdefault(row_id, n)
 
     def finish(self, ctx: dict):
+        """Finish checking the CSV and raise an exception if any parent IDs were found that were not seen before their child IDs.
+        :param ctx: The context dictionary.
+        """
         errors = []
         for n, row_id, parent in self.pending:
             if parent in self.seen:
@@ -149,6 +155,7 @@ class ParentPrecedesChildCheck:
                 errors.append(f"Row {n} (ID {row_id}): parent {parent} first appears in row {self.seen[parent]}, after its child.")
                 self.pending.remove((n, row_id, parent))
         if len(errors) > 0:
+            ctx["log"].error("Parent ID check failed:\n" + "\n".join(errors))
             raise WorkbenchValidationException("Error: " + "\n".join(errors))
 
         if ctx["config"]["query_csv_id_to_node_id_map_for_parents"] is True and ctx["config"][
