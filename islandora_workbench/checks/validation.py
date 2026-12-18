@@ -203,11 +203,11 @@ def validate_weight_value(weight_value: str) -> bool:
 
 
 def validate_url_aliases_action(
-    config: dict, row: dict[Union[str, Any], Union[str, Any]]
+    ctx: dict, row: dict[Union[str, Any], Union[str, Any]]
 ) -> None:
     """Checks that URL aliases in the given CSV row don't already exist.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param row: dict - The CSV row.
     :raise WorkbenchValidationException: If the CSV row contains a URL alias that already exists in the target Drupal.
     """
@@ -216,19 +216,19 @@ def validate_url_aliases_action(
         if field_value.strip()[0] != "/":
             message = (
                 'CSV field "url_alias" in record with ID '
-                + row[config["id_field"]]
+                + row[ctx["config"]["id_field"]]
                 + ' contains an alias "'
                 + field_value
                 + '" that is missing its leading /.'
             )
             raise WorkbenchValidationException(message)
 
-        alias_ping = ping_url_alias(config, field_value)
+        alias_ping = ping_url_alias(ctx, field_value)
         # @todo: Add 301 and 302 as acceptable status codes?
         if alias_ping == 200:
             message = (
                 'CSV field "url_alias" in record with ID '
-                + row[config["id_field"]]
+                + row[ctx["config"]["id_field"]]
                 + ' contains an alias "'
                 + field_value
                 + '" that already exists.'
@@ -274,7 +274,7 @@ def validate_typed_relation_field_value_action(
     new_terms_present = False
     vocabularies = False
     if "vocabularies" in field_definitions[csv_field_name]:
-        vocabularies = get_field_vocabularies(ctx["config"], field_definitions, csv_field_name)
+        vocabularies = get_field_vocabularies(field_definitions, csv_field_name)
     delimited_field_values = csv_field_value.split(ctx["config"]["subdelimiter"])
     for field_value in delimited_field_values:
         if len(field_value) == 0:
@@ -374,9 +374,7 @@ def validate_taxonomy_reference_value_action(
     ):
         return False
 
-    this_fields_vocabularies = get_field_vocabularies(
-        ctx["config"], field_definitions, csv_field_name
-    )
+    this_fields_vocabularies = get_field_vocabularies(field_definitions, csv_field_name)
 
     this_field_vocabularies_string = ",".join(this_fields_vocabularies)
 
@@ -1119,9 +1117,7 @@ def validate_taxonomy_field_values(
                 field_definitions[column_name]["field_type"] == "entity_reference"
                 and "vocabularies" in field_definitions[column_name]
             ):
-                vocabularies = get_field_vocabularies(
-                    config, field_definitions, column_name
-                )
+                vocabularies = get_field_vocabularies(field_definitions, column_name)
                 # If there are no vocabularies linked to the current field, 'vocabularies'
                 # will be False and will throw a TypeError.
                 try:
@@ -1345,9 +1341,7 @@ def validate_typed_relation_field_values(
     for column_name in csv_data.get_field_names():
         if column_name in field_definitions:
             if "vocabularies" in field_definitions[column_name]:
-                vocabularies = get_field_vocabularies(
-                    config, field_definitions, column_name
-                )
+                vocabularies = get_field_vocabularies(field_definitions, column_name)
                 # If there are no vocabularies linked to the current field, 'vocabularies'
                 # will be False and will throw a TypeError.
                 try:
@@ -1498,9 +1492,7 @@ def validate_taxonomy_reference_value(
     :return: Union[bool, None] - Returns None if no taxonomy reference fields, True if new term names are present; otherwise False.
     """
 
-    this_fields_vocabularies = get_field_vocabularies(
-        ctx["config"], field_definitions, csv_field_name
-    )
+    this_fields_vocabularies = get_field_vocabularies(field_definitions, csv_field_name)
 
     # Not an entity reference field on a vocabulary or a typed relation field.
     if (
@@ -2151,7 +2143,7 @@ def validate_entity_reference_view_endpoints(ctx: dict, csv_column_headers: list
             ctx["log"].error(message)
             raise WorkbenchValidationException(message)
         view_url = f'{ctx["config"]["host"]}/{entity_reference_view_endpoint.lstrip("/")}'
-        view_path_status_code = ping_view_endpoint(ctx["config"], view_url)
+        view_path_status_code = ping_view_endpoint(ctx, view_url)
         if view_path_status_code != 200:
             message = f'Cannot access View REST export configured in "entity_reference_view_endpoints" ({view_url}).'
             ctx["log"].error(message)

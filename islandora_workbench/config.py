@@ -18,6 +18,11 @@ from ruamel.yaml import YAMLError, YAML
 def generate_logger(config: dict):
     logger = logging.getLogger("islandora_workbench")
     logger.setLevel(logging.INFO)
+    # Remove any existing handlers to avoid duplicate log entries.
+    for old in list(logger.handlers):
+        logger.removeHandler(old)
+        old.close()
+
     handler = logging.FileHandler(
         filename=config["log_file_path"],
         mode=config["log_file_mode"] if "log_file_mode" in config else "a", encoding="utf-8"
@@ -665,5 +670,7 @@ def do_overrides(ctx: dict, args: argparse.Namespace):
         ctx["config"]["skip_user_prompts"] = True
     if args.quick_delete_node is not None:
         ctx["config"]["quick_delete_node_id"] = args.quick_delete_node
+        ctx["config"]["task"] = "quick_delete_node"
     if args.quick_delete_media is not None:
         ctx["config"]["quick_delete_media_id"] = args.quick_delete_media
+        ctx["config"]["task"] = "quick_delete_media"

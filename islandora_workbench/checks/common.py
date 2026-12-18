@@ -6,7 +6,7 @@ from islandora_workbench.checks.csv_checks import csv_checks
 from islandora_workbench.checks.validation import validate_input_dir
 from islandora_workbench.exceptions import WorkbenchValidationException
 from islandora_workbench.checks.internal import check_for_workbench_updates
-from islandora_workbench.utils import get_file_hash_from_local, ping_remote_file
+from islandora_workbench.utils import get_file_hash_from_local, ping_remote_file, workbench_command
 
 
 def input_data_zip_archives_checks(ctx: dict):
@@ -115,13 +115,7 @@ def secondary_tasks_checks(ctx: dict):
             os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"]
         ):
             ctx["log"].info(f"\nRunning --check using secondary configuration file \"{secondary_config_file}\"")
-            cmd = [
-                ctx["config"]["path_to_python"],
-                ctx["config"]["path_to_workbench_script"],
-                "--config",
-                secondary_config_file,
-                "--check",
-            ]
+            cmd = workbench_command(ctx["config"], secondary_config_file)
             subprocess.check_output(cmd)
 
 

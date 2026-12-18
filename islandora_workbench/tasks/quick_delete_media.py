@@ -17,14 +17,14 @@ class QuickDeleteMediaTask(Task):
     def general_checks(self):
         pass
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         pass
 
-    def prepare_run(self):
+    def general_process(self):
         pass
 
-    def process_row(self, row: Union[dict, str], row_number: int):
-        self.ctx["log"].info("--quick_delete_mediatask started for " + row["media_id"])
+    def row_process(self, row: Union[dict, str], row_number: int):
+        self.ctx["log"].info("--quick_delete_media task started for " + row["media_id"])
 
         if self.ctx["config"]["standalone_media_url"] is False and not row["media_id"].endswith(
                 "/edit"
@@ -41,7 +41,7 @@ class QuickDeleteMediaTask(Task):
             raise WorkbenchException(message)
 
         ping_response = issue_request(
-            self.ctx["config"], "GET", row["media_id"] + "?_format=json"
+            self.ctx, "GET", row["media_id"] + "?_format=json"
         )
         if ping_response.status_code == 404:
             message = f"Cannot find {row['media_id']}. Please verify the media URL and try again."
@@ -51,7 +51,7 @@ class QuickDeleteMediaTask(Task):
         try:
             entity = ping_response.json()
             if "mid" not in entity:
-                message = f"{row['media_id']} does not apear to be a media."
+                message = f"{row['media_id']} does not appear to be a media."
                 self.ctx["log"].error(message)
                 raise WorkbenchException(message)
         except requests.exceptions.JSONDecodeError:
@@ -59,8 +59,8 @@ class QuickDeleteMediaTask(Task):
             self.ctx["log"].error(message)
             raise WorkbenchException(message)
 
-        media_id = get_mid_from_media_url_alias(self.ctx["config"], row["media_id"])
-        media_delete_status_code = remove_media_and_file(self.ctx["config"], media_id)
+        media_id = get_mid_from_media_url_alias(self.ctx, row["media_id"])
+        media_delete_status_code = remove_media_and_file(self.ctx, media_id)
         if media_delete_status_code == 204:
             message = f"Media {row['media_id']} and associated file deleted."
             self.ctx["log"].info(message)

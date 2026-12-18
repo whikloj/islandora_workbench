@@ -1,6 +1,5 @@
 import copy
 import json
-import logging
 import os
 import re
 from typing import Union
@@ -230,7 +229,7 @@ def get_node_title_from_nid(ctx: dict, node_id: str) -> Union[str, bool]:
         return False
 
 
-def set_model_from_extension(file_name: str, config: dict) -> Union[None, str, dict]:
+def set_model_from_extension(file_name: str, ctx: dict) -> Union[None, str, dict]:
     """Using configuration options, determine which Islandora Model value
     to assign to nodes created from files. Options are either a single model
     or a set of mappings from file extension to Islandora Model term ID.
@@ -239,8 +238,8 @@ def set_model_from_extension(file_name: str, config: dict) -> Union[None, str, d
     ----------
     file_name : str
         Filename that will be checked to determine Islandora Model value(s).
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The configuration settings and logging context.
 
 
     Returns
@@ -254,19 +253,19 @@ def set_model_from_extension(file_name: str, config: dict) -> Union[None, str, d
         to file extension(s) is returned.
         TODO: There is a possibility in "models" we miss the two return statements. There should be a default.
     """
-    if config["task"] != "create_from_files":
+    if ctx["config"]["task"] != "create_from_files":
         return None
 
-    if "model" in config:
-        return config["model"]
+    if "model" in ctx["config"]:
+        return ctx["config"]["model"]
 
     extension_with_dot = os.path.splitext(file_name)[1]
     extension = extension_with_dot[1:]
     normalized_extension = extension.lower()
-    for model_tids in config["models"]:
+    for model_tids in ctx["config"]["models"]:
         for tid, extensions in model_tids.items():
             if str(tid).startswith("http"):
-                tid = get_term_id_from_uri(config, tid)
+                tid = get_term_id_from_uri(ctx, tid)
             if normalized_extension in extensions:
                 return tid
             # If the file's extension is not listed in the config,
@@ -309,8 +308,9 @@ def ping_node(
     incoming_nid_to_ping = copy.copy(nid_to_ping)
     if nid_to_ping is False:
         if warn is True:
-            logging.warning(
-                "Can't perform node ping because the provided node ID was 'False'."
+            ctx["log"].warning(
+                "Can't perform node ping because the provided node ID was 'False'.",
+                log_only=True
             )
         return False
 
@@ -326,12 +326,9 @@ def ping_node(
             return True
     else:
         if warn is True:
-            logging.warning(
-                "(%s) ping on node %s (using node ID %s) returned a %s status code.",
-                method.upper(),
-                url_to_ping,
-                incoming_nid_to_ping,
-                response.status_code,
+            ctx["log"].warning(
+                f"({method.upper()}) ping on node {url_to_ping} (using node ID {incoming_nid_to_ping}) returned a {response.status_code} status code.",
+                log_only=True
             )
         return False
 
@@ -341,8 +338,8 @@ def ping_content_type(ctx: dict) -> int:
     """Ping the content_type set in the configuration to see if it exists.
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing configuration settings and logging context.
     Returns
     -------
     int

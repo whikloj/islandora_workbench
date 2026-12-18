@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from abc import abstractmethod, ABC
 import os
 from typing import Optional
@@ -30,11 +32,14 @@ def get_workbench_dir(starting_path: str):
     FileNotFoundError:
         If the workbench executable is not found in the expected location.
     """
+    counter = 0
     parent_dir = os.path.dirname(starting_path)
+    while not os.path.exists(os.path.join(parent_dir, "pyproject.toml")) and counter < 3:
+        parent_dir = os.path.dirname(parent_dir)
+        counter += 1
     if (
-        not os.path.exists(os.path.join(parent_dir, "workbench"))
-        or not os.path.isfile(os.path.join(parent_dir, "workbench"))
-        or not os.access(os.path.join(parent_dir, "workbench"), os.X_OK)
+        not os.path.exists(os.path.join(parent_dir, "pyproject.toml"))
+        or not os.path.isfile(os.path.join(parent_dir, "pyproject.toml"))
     ):
         raise FileNotFoundError(
             "Workbench executable not found in the expected location. "
@@ -80,6 +85,22 @@ def cleanup_paths(*paths) -> None:
                 os.remove(path)
             elif os.path.isdir(path):
                 os.rmdir(path)
+
+def run_workbench(args: list, cwd=None, check=True) -> subprocess.CompletedProcess:
+    """Run the workbench command with the given arguments.
+    :param args: list - A list of arguments to pass to the workbench command.
+    :param cwd: str - The directory to run the command in.
+    :param check: bool - If True, raise an exception if the command exits with a non-zero status.
+    :return: subprocess.CompletedProcess - The result of the command execution.
+    """
+    cmd = [sys.executable, "-m", "islandora_workbench", *args]
+    env = {**os.environ, "WORKBENCH_DEBUG": "1"}
+    proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    if check and proc.returncode != 0:
+        raise AssertionError(
+            f"workbench exited {proc.returncode}\n--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
+        )
+    return proc
 
 class TestReporter(Reporter):
     """A subclass of Reporter for testing purposes."""
@@ -329,6 +350,6 @@ class WorkbenchTest(ABC):
 
     @classmethod
     def setup_class(cls):
+        cls.workbench_dir = get_workbench_dir(os.path.abspath(__file__))
         cls.tests_dir = os.path.dirname(os.path.abspath(__file__))
-        cls.workbench_dir = get_workbench_dir(cls.tests_dir)
         cls.temp_dir = tempfile.gettempdir()

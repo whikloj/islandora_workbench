@@ -55,18 +55,18 @@ class RunScriptsTask(Task):
         self.ctx["log"].info("OK, registered scripts to run found and executable.")
         self.testing_flags["all_entities_found"] = True
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         if not self.ping_method(self.ctx, row[self.id_field], warn=False):
             self.ctx["log"].warning(f'{self.ctx["config"]["run_scripts_entity_type"][0].upper()}{self.ctx["config"]["run_scripts_entity_type"][1:].lower()} ID {row[self.id_field]} not found.')
             self.testing_flags["all_entities_found"] = False
 
-    def finish_check(self):
+    def finish_checks(self):
         if not self.testing_flags["all_entities_found"]:
             self.ctx["log"].warning("Some entities listed in input CSV not found; please see your Workbench log for more detail.")
         else:
             self.ctx["log"].info("All entities listed in input CSV found.")
 
-    def prepare_run(self):
+    def general_process(self):
         max_workers = int(self.ctx["config"].get("run_scripts_threads", 1))
         self.ctx["log"].info(f"run_scripts is using {max_workers} thread(s).")
 
@@ -98,6 +98,6 @@ class RunScriptsTask(Task):
                                 print_only=(not self.ctx["config"]["run_scripts_log_script_output"])
                             )
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         # Actual processing of CSV rows is done in prepare_run, so we don't need to do anything here.
         pass

@@ -29,7 +29,7 @@ class UpdateTask(Task):
         self.field_configs["entity_fields"] = list(
             get_entity_fields(self.ctx, "node", self.ctx['config']["content_type"]).keys()
         )
-        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "node")
+        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx, "node", self.ctx["config"]["content_type"])
         if self.ctx['config']["id_field"] not in self.field_configs["entity_fields"]:
             self.field_configs["entity_fields"].append(self.ctx['config']["id_field"])
 
@@ -38,7 +38,7 @@ class UpdateTask(Task):
         else:
             self.field_configs["additional_files"] = {}
         self.field_configs["required_bundle_fields"] = get_required_bundle_fields(
-            self.ctx["config"], "node", self.ctx["config"]["content_type"]
+            self.ctx, "node", self.ctx["config"]["content_type"]
         )
 
     def general_checks(self):
@@ -86,7 +86,7 @@ class UpdateTask(Task):
 
         validate_entity_reference_view_endpoints(self.ctx, csv_column_headers)
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         csv_column_headers = copy.copy(self.ctx["csv"].field_names)
         row_id = row[self.id_field]
         row_level_errors = []
@@ -94,7 +94,7 @@ class UpdateTask(Task):
 
         if "url_alias" in csv_column_headers:
             try:
-                validate_url_aliases_action(self.ctx["config"], row)
+                validate_url_aliases_action(self.ctx, row)
             except WorkbenchValidationException as e:
                 self.ctx["log"].error(f"Row {row_number}: {str(e)}", log_only=True)
                 row_level_errors.append(f"Row {row_number}: {str(e)}")
@@ -261,13 +261,13 @@ class UpdateTask(Task):
             for warning in row_level_warnings:
                 self.ctx["log"].warning(warning, print_only=True)
 
-    def prepare_run(self):
+    def general_process(self):
         if self.ctx["config"]["log_term_creation"] is False:
             self.ctx["log"].info(
                 "'log_term_creation' configuration setting is False. Creation of new taxonomy terms will not be logged."
             )
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
 
         node_id_to_ping = copy.copy(row["node_id"])
         node_ping_result = ping_node(self.ctx, node_id_to_ping, "GET", True)
@@ -350,7 +350,7 @@ class UpdateTask(Task):
                 self.field_configs["entity_field_definitions"][custom_field]["field_type"]
             )
             node = field.update(
-                self.ctx["config"],
+                self.ctx,
                 self.field_configs["entity_field_definitions"],
                 node,
                 row,
@@ -360,10 +360,10 @@ class UpdateTask(Task):
 
         if node_has_all_fields is True:
             if not value_is_numeric(row["node_id"]):
-                row["node_id"] = get_nid_from_url_alias(self.ctx["config"], row["node_id"])
+                row["node_id"] = get_nid_from_url_alias(self.ctx, row["node_id"])
 
             if "revision_log" in row.keys() and is_revisions_enabled(
-                self.ctx["config"], "node", self.ctx["config"]["content_type"]
+                self.ctx, "node", self.ctx["config"]["content_type"]
             ):
                 revision_log_message = {"revision_log_message": [{"value": row["revision_log"]}]}
                 node.update(revision_log_message)

@@ -45,8 +45,9 @@ class TestTasks:
         assert task.name == "create"
 
     @mock.patch("islandora_workbench.drupal.fields.get_required_bundle_fields", return_value=['field1', 'field2'])
+    @mock.patch("islandora_workbench.drupal.client.get_entity_fields", return_value={"field1": {}, "field2": {}})
     @mock.patch("islandora_workbench.drupal.field_definitions.get_field_definitions", return_value={"field1": {}, "field2": {}})
-    def test_create_from_files_task(self, mock_get_field_definitions, mock_get_required_bundle_fields):
+    def test_create_from_files_task(self, mock_get_field_definitions,mock_get_entity_fields, mock_get_required_bundle_fields):
         self.context["config"]["task"] = "create_from_files"
         task = get_task(self.context)
         assert task.name == "create_from_files"

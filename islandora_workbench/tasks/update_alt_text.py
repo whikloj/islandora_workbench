@@ -12,7 +12,7 @@ class UpdateAltTextTask(AddAltTextTask):
     required_fields = ("node_id", "image_alt_text")
     required_config_keys = ("task", "host", "username", "password")
 
-    def process_row(self, row: Union[str, dict], row_number: int):
+    def row_process(self, row: Union[str, dict], row_number: int):
         """The per-row work; each task overrides this."""
         node_id = row["node_id"]
         image_alt_text = row["image_alt_text"]

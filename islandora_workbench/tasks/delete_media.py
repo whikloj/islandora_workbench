@@ -16,18 +16,18 @@ class DeleteMediaTask(Task):
         # Only default checks and checks for required config keys for delete_media task.
         pass
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         # Only default checks for column count and required fields for delete_media task.
         pass
 
-    def prepare_run(self):
+    def general_process(self):
         pass
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         if not value_is_numeric(row["media_id"]):
-            row["media_id"] = get_mid_from_media_url_alias(self.ctx["config"], row["node_id"])
+            row["media_id"] = get_mid_from_media_url_alias(self.ctx, row["node_id"])
 
-        media_delete_status_code = remove_media_and_file(self.ctx["config"], row["media_id"])
+        media_delete_status_code = remove_media_and_file(self.ctx, row["media_id"])
         if media_delete_status_code == 204:
             message = (
                     "Media " + self.ctx["config"]["host"] + "/media/" + str(row["media_id"]) + " and associated file deleted.")

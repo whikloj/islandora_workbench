@@ -8,7 +8,7 @@ import re
 import string
 import tempfile
 import uuid
-from typing import Union, OrderedDict
+from typing import Union, OrderedDict, Optional
 
 from cachetools import cached, LFUCache
 
@@ -18,17 +18,17 @@ from islandora_workbench.exceptions import WorkbenchCsvReaderException, Workbenc
 from islandora_workbench.utils import value_is_numeric, execute_subprocess_script, parents_first_order
 
 
-def get_csv_row_filters(config: dict) -> Union[tuple[dict, dict], None]:
+def get_csv_row_filters(config: dict) -> Union[tuple[dict, dict]]:
     """Get the CSV row filtering parameters from the config.
 
     :param config: dict - The configuration dictionary.
     :return: tuple | None -  a tuple of is and is not dictionaries or None if no filters are defined.
     :raise ValueError: If an invalid operator is found in the csv_row_filters configuration.
     """
+    row_filters_is = dict()
+    row_filters_isnot = dict()
     # Prepare any "csv_row_filters", which we apply to each row, below.
     if "csv_row_filters" in config and len(config["csv_row_filters"]) > 0:
-        row_filters_is = dict()
-        row_filters_isnot = dict()
         # Then populate the lists of filter values.
         for filter_config in config["csv_row_filters"]:
             filter_group = filter_config.split(":")
@@ -53,8 +53,7 @@ def get_csv_row_filters(config: dict) -> Union[tuple[dict, dict], None]:
                 )
             else:
                 raise ValueError(f'Invalid csv_row_filters operator "{filter_group[1]}" in config file; must be "is" or "isnot".')
-        return row_filters_is, row_filters_isnot
-    return None
+    return row_filters_is, row_filters_isnot
 
 def get_csv_rows_to_process(config: dict) -> list:
     """Get the list of IDs to skip from the config, if any.
@@ -119,7 +118,7 @@ def _reorder_csv_file(path: str, order: list[int]) -> None:
         writer.writerow(header)
         writer.writerows(rows[i] for i in order)
 
-def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, parent_field: str) -> dict[str, Union[int, str]]:
+def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, parent_field: Optional[str] = None) -> dict[str, Union[int, str]]:
     """Read the input CSV data and prepare it for use in all tasks that use an input CSV file.
 
     This function reads the source CSV file (or the CSV dump from Google Sheets or Excel),
@@ -133,6 +132,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
     :param ctx: dict - The context dictionary.
     :param source_file_path: str - The path to the source CSV file.
     :param cache_path: str - The path to the cache file where the preprocessed CSV will be written.
+    :param parent_field: Optional[str] - The name of the parent field, if any, used to determine the order of rows in the preprocessed CSV.
     :return: dict - A dictionary containing metadata about the preprocessed CSV,
     :raise FileNotFoundError: If the source file or the file specified in the "csv_rows_to_process" config setting cannot be found.
     """
@@ -180,10 +180,12 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
 
             # We subtract 1 from config['csv_start_row'] so user's expectation of the actual
             # start row match up with Python's 0-based counting.
-            if config["csv_start_row"] > 0:
-                csv_start_row = config["csv_start_row"] - 1
+            if int(config["csv_start_row"]) > 0:
+                csv_start_row = int(config["csv_start_row"]) - 1
             else:
-                csv_start_row = config["csv_start_row"]
+                csv_start_row = int(config["csv_start_row"])
+
+            csv_stop_row = int(config["csv_stop_row"]) if config["csv_stop_row"] is not None else None
 
             try:
                 ids_to_process = get_csv_rows_to_process(config)
@@ -235,7 +237,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                     if config["csv_stop_row"] is not None:
                         ctx["log"].info("Stopping reading CSV file at row " + str(config["csv_stop_row"]))
                     for row in itertools.islice(
-                        csv_reader, csv_start_row, config["csv_stop_row"]
+                        csv_reader, csv_start_row, csv_stop_row
                     ):
 
                         # Skip CSV records whose first column begins with #.
@@ -250,86 +252,78 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                             continue
 
                         # If the config file contains a list of IDs to process, skip any rows that don't match.
-                        try:
-                            if (
-                                len(ids_to_process) > 0
-                                and row[config["id_field"]]
-                                not in ids_to_process
-                            ):
-                                ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_rows_to_process)")
-                                continue
-                        except UnboundLocalError:
-                            # If there is no csv_rows_to_process key in the config the ids_to_process would not be defined
-                            pass
+                        if (
+                            len(ids_to_process) > 0
+                            and row[config["id_field"]]
+                            not in ids_to_process
+                        ):
+                            ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_rows_to_process)")
+                            continue
 
                         # Apply the "is" and "isnot" csv_row_filters defined above. If the field/value
                         # combo is in the 'isnot' list, skip this row.
-                        try:
-                            filter_out_this_csv_row = False
-                            if len(row_filters_isnot) > 0:
-                                for (
-                                    filter_field,
-                                    filter_values,
-                                ) in row_filters_isnot.items():
-                                    if (
-                                        len(filter_values) > 0
-                                        and filter_field in row
-                                    ):
-                                        # Split out multiple field values to test each one.
-                                        values_in_row_field = [
-                                            x.strip()
-                                            for x in row[filter_field].split(
-                                                config["subdelimiter"]
-                                            )
-                                        ]
-                                        for (
-                                            value_in_row_field
-                                        ) in values_in_row_field:
-                                            if value_in_row_field in filter_values:
-                                                filter_out_this_csv_row = True
-                                                break
-                                    if filter_out_this_csv_row is True:
-                                        # Need to break out from the outer loop too if we are skipping.
-                                        break
-                            if filter_out_this_csv_row is True:
-                                ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_row_filters 'is')")
-                                continue
-
-                            # If the field/value combo is not in the 'is' list, skip this row.
-                            if len(row_filters_is) > 0:
-                                for (
-                                    filter_field,
-                                    filter_values,
-                                ) in row_filters_is.items():
-                                    filter_out_this_csv_row = (
-                                        True  # Must match each filter or we skip
-                                    )
-                                    if (
-                                        len(filter_values) > 0
-                                        and filter_field in row
-                                    ):
-                                        # Split out multiple field values to test each one.
-                                        values_in_row_field = [
-                                            x.strip()
-                                            for x in row[filter_field].split(
-                                                config["subdelimiter"]
-                                            )
-                                        ]
-                                        for (
-                                            value_in_row_field
-                                        ) in values_in_row_field:
-                                            if (
-                                                value_in_row_field.strip()
-                                                in filter_values
-                                            ):
-                                                filter_out_this_csv_row = False  # matched so we can proceed to the next filter
-                                                break
+                        filter_out_this_csv_row = False
+                        if len(row_filters_isnot) > 0:
+                            for (
+                                filter_field,
+                                filter_values,
+                            ) in row_filters_isnot.items():
+                                if (
+                                    len(filter_values) > 0
+                                    and filter_field in row
+                                ):
+                                    # Split out multiple field values to test each one.
+                                    values_in_row_field = [
+                                        x.strip()
+                                        for x in row[filter_field].split(
+                                            config["subdelimiter"]
+                                        )
+                                    ]
+                                    for (
+                                        value_in_row_field
+                                    ) in values_in_row_field:
+                                        if value_in_row_field in filter_values:
+                                            filter_out_this_csv_row = True
+                                            break
                                 if filter_out_this_csv_row is True:
-                                    ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_row_filters 'isnot')")
-                                    continue
-                        except UnboundLocalError:
-                            # row_filters_is and row_filters_isnot might not have been defined, in which case we skip this.
-                            pass
+                                    # Need to break out from the outer loop too if we are skipping.
+                                    break
+                        if filter_out_this_csv_row is True:
+                            ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_row_filters 'is')")
+                            continue
+
+                        # If the field/value combo is not in the 'is' list, skip this row.
+                        if len(row_filters_is) > 0:
+                            for (
+                                filter_field,
+                                filter_values,
+                            ) in row_filters_is.items():
+                                filter_out_this_csv_row = (
+                                    True  # Must match each filter or we skip
+                                )
+                                if (
+                                    len(filter_values) > 0
+                                    and filter_field in row
+                                ):
+                                    # Split out multiple field values to test each one.
+                                    values_in_row_field = [
+                                        x.strip()
+                                        for x in row[filter_field].split(
+                                            config["subdelimiter"]
+                                        )
+                                    ]
+                                    for (
+                                        value_in_row_field
+                                    ) in values_in_row_field:
+                                        if (
+                                            value_in_row_field.strip()
+                                            in filter_values
+                                        ):
+                                            filter_out_this_csv_row = False  # matched so we can proceed to the next filter
+                                            break
+                            if filter_out_this_csv_row is True:
+                                ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_row_filters 'isnot')")
+                                continue
 
                         # All rows that make it this far are valid, so increment the row count.
                         row_num += 1
@@ -473,19 +467,13 @@ def apply_csv_value_templates(
 
                 if "file" in row:
                     row_file_value = row["file"]
-                else:
-                    row_file_value = ""
-
-                if "file" in row:
                     path, extension = os.path.splitext(row["file"])
                     filename_without_extension = os.path.basename(path)
                 else:
+                    row_file_value = ""
                     filename_without_extension = ""
 
-                if "field_weight" in row:
-                    weight = row["field_weight"]
-                else:
-                    weight = ""
+                weight = row["field_weight"] if "field_weight" in row else ""
 
                 if len(subvalue) > 0:
                     field_template = string.Template(templates[field])

@@ -25,7 +25,7 @@ class UpdateMediaTask(Task):
         self.id_field = self.ctx["config"].get("id_field", "media_id")
         self.check_log_message = f"Starting {self.ctx['config']['task']} task ({self.ctx['config']['update_mode']}) using config file: {self.ctx['config']['config_file_path']}"
         self.field_configs["entity_field_definitions"] = get_field_definitions(
-            self.ctx["config"], "media", self.ctx["config"]["media_type"]
+            self.ctx, "media", self.ctx["config"]["media_type"]
             )
         self.field_configs["additional_files"] = self.ctx["config"].get("additional_files", {})
 
@@ -46,7 +46,7 @@ class UpdateMediaTask(Task):
         self.ctx["log"].info("OK, CSV column headers match Drupal field names.")
 
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
 
         row_level_errors = []
         row_id = row[self.id_field]
@@ -60,7 +60,7 @@ class UpdateMediaTask(Task):
                     message = ("CSV row with ID " + row[
                         self.ctx["config"]["id_field"]] + ' contains an empty "file" value.')
                     self.ctx["log"].warning(message)
-                if not check_file_exists(self.ctx["config"], file_name):
+                if not check_file_exists(self.ctx, file_name):
                     prefix = "Remote file" if file_name.lower().startswith("http") else "Local file"
                     message = (f'{prefix} "{file_name}" identified in CSV "file" column for row with ID "' +
                                row_id + '" not found.')
@@ -73,13 +73,13 @@ class UpdateMediaTask(Task):
                 validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, self.field_configs["entity_field_definitions"])
 
 
-    def prepare_run(self):
+    def general_process(self):
         if self.ctx["config"]["nodes_only"] is False and self.ctx["config"]["keep_filename_parent_directory"] is False:
             self.ctx["log"].info(
                 "Parent directory names for files will not be used when creating Drupal media, but the directory names will appear in Workbench messages and log entries."
             )
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         media_id = row[self.id_field]
         if media_id is None:
             message = f"Row {row_number} is missing a media_id field value. Skipping this row."
@@ -291,7 +291,7 @@ class UpdateMediaTask(Task):
             return
 
         # Update revision log message.
-        if is_revisions_enabled(self.ctx["config"], "media", media_type):
+        if is_revisions_enabled(self.ctx, "media", media_type):
             revision_log_message = (row["revision_log"] if "revision_log" in row and row[
                 "revision_log"] != "" else "Updated by Islandora Workbench.")
             revision_log_message_key = "revision_log_message"

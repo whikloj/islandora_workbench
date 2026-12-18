@@ -9,6 +9,7 @@ from typing import Union
 from rich.console import Console
 
 from islandora_workbench.drupal.client import issue_request
+from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.utils import convert_semver_to_number
 
 
@@ -37,13 +38,13 @@ def create_temp_dir(config: dict):
         Path(config["temp_dir"]).mkdir(exist_ok=True)
 
 
-def check_integration_module_version(config: dict, log_success: bool = True) -> None:
+def check_integration_module_version(ctx: dict, log_success: bool = True) -> None:
     """Verifies if the minimum required version of the workbench integration module is being used.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration settings.
     log_success : bool
         Whether or not to log that the desired version of the module is installed
         on the remote Drupal. Lack of minimum version is always logged.
@@ -51,36 +52,36 @@ def check_integration_module_version(config: dict, log_success: bool = True) -> 
     -------
     None
     """
-    version = get_integration_module_version(config)
+    version = get_integration_module_version(ctx)
 
     integration_module_min_version = "1.0"
-    log_message = f'Drupal must be running version {integration_module_min_version} or higher of the Islandora Workbench Integration module. ({config["host"]} is running version {version}).'
+    log_message = f'Drupal must be running version {integration_module_min_version} or higher of the Islandora Workbench Integration module. ({ctx["config"]["host"]} is running version {version}).'
 
     #####################################################################################################################
     # Add logic here that maps a feature to a miniumum Integration module version, and produces a specific log message. #
     #####################################################################################################################
-    if config["use_workbench_permissions"] is True:
+    if ctx["config"]["use_workbench_permissions"] is True:
         integration_module_min_version = "1.2"
-        log_message = f'In order to use the "use_workbench_permissions" config setting, Drupal must be running version {integration_module_min_version} or higher of the Islandora Workbench Integration module ({config["host"]} is running version {version}).'
+        log_message = f'In order to use the "use_workbench_permissions" config setting, Drupal must be running version {integration_module_min_version} or higher of the Islandora Workbench Integration module ({ctx["config"]["host"]} is running version {version}).'
     #####################################################################################################################
 
     if version is False:
         message = f"Workbench cannot determine the Islandora Workbench Integration module's version number. It must be version {integration_module_min_version} or higher."
-        logging.error(message)
-        sys.exit("Error: " + message)
+        ctx["log"].error(message)
+        raise WorkbenchException(message)
     else:
         version_number = convert_semver_to_number(version)
         minimum_version_number = convert_semver_to_number(
             integration_module_min_version
         )
         if version_number < minimum_version_number:
-            console_message = f'The Islandora Workbench Integration module installed on {config["host"]} must be upgraded to version {integration_module_min_version}. See your Workbench log for more information.'
-            logging.error(log_message)
-            sys.exit("Error: " + console_message)
+            console_message = f'The Islandora Workbench Integration module installed on {ctx["config"]["host"]} must be upgraded to version {integration_module_min_version}. See your Workbench log for more information.'
+            ctx["log"].error(console_message, log_message=log_message)
+            raise WorkbenchException(console_message)
         else:
             if log_success is True:
-                logging.info(
-                    f'OK, Islandora Workbench Integration module installed on {config["host"]} is at version {version}.'
+                ctx["log"].info(
+                    f'OK, Islandora Workbench Integration module installed on {ctx["config"]["host"]} is at version {version}.'
                 )
 
 
@@ -89,7 +90,7 @@ class Reporter:
 
     def __init__(self, logger=None, console=None):
         self.logger = logger or logging.getLogger("islandora_workbench")
-        self.console = console or Console()
+        self.console = console or Console(soft_wrap=True)
 
     def debug(self, message, log_message=None, log_only=False, print_only=False):
         """Log a debug message.
@@ -173,35 +174,34 @@ class ResponseTimeTracker:
         return average
 
 
-def get_integration_module_version(config: dict) -> Union[str, bool]:
+def get_integration_module_version(ctx: dict) -> Union[str, bool]:
     """Get the Islandora Workbench Integration module's version number.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration settings.
     Returns
     -------
     string|False
         The version number string (i.e., may contain -dev, etc.) from the
         Islandora Workbench Integration module.
     """
-    global workbench_integration_module_version
-    if workbench_integration_module_version is None:
-        url = config["host"] + "/islandora_workbench_integration/version"
-        response = issue_request(config, "GET", url)
+    if "INTEGRATION_MODULE_VERSION" not in ctx.keys() or ctx["INTEGRATION_MODULE_VERSION"] is None:
+        url = ctx["config"]["host"] + "/islandora_workbench_integration/version"
+        response = issue_request(ctx, "GET", url)
         if response.status_code == 200:
             version_body = response.json()
-            workbench_integration_module_version = version_body[
+            ctx["INTEGRATION_MODULE_VERSION"] = version_body[
                 "integration_module_version"
             ]
         else:
-            logging.warning(
-                "Attempt to get the Islandora Workbench Integration module's version number returned a %s status code",
-                response.status_code,
+            ctx["log"].warning(
+                f"Attempt to get the Islandora Workbench Integration module's version number returned a {response.status_code} status code"
             )
             return False
-    return workbench_integration_module_version
+
+    return ctx["INTEGRATION_MODULE_VERSION"]
 
 
 def is_running_in_docker() -> bool:

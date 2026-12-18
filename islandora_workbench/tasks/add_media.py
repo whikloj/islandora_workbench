@@ -10,7 +10,8 @@ from islandora_workbench.drupal.utils import set_media_type
 from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchValidationWarning, WorkbenchException
 from islandora_workbench.tasks import Task
 from islandora_workbench.tasks.base import validate_media_type_and_extensions
-from islandora_workbench.utils import get_file_hash_from_local, check_file_exists, value_is_numeric
+from islandora_workbench.utils import get_file_hash_from_local, check_file_exists, value_is_numeric, \
+    convert_list_of_single_key_dicts_to_dict
 
 
 class AddMediaTask(Task):
@@ -27,8 +28,8 @@ class AddMediaTask(Task):
                 "Configuration setting 'allow_missing_files' is set to 'true'. This may result in media being created without files."
             )
             self.required_fields = tuple("node_id")
-        self.field_configs["additional_files"] = self.ctx["config"].get("additional_files", {})
-        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "media", self.ctx["config"]["media_type"])
+        self.field_configs["additional_files"] = convert_list_of_single_key_dicts_to_dict(self.ctx["config"].get("additional_files", []))
+        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx, "media", self.ctx["config"]["media_type"])
 
     def general_checks(self):
         csv_column_headers = self.ctx["csv"].field_names
@@ -66,7 +67,7 @@ class AddMediaTask(Task):
 
 
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         if "media_use_tid" in row:
             delimited_field_values = row["media_use_tid"].split(
                 self.ctx["config"]["subdelimiter"]
@@ -77,7 +78,7 @@ class AddMediaTask(Task):
                         self.ctx, field_value, row[self.id_field]
                     )
 
-        if not self.ctx["config"]["allow_missing_files"] and "file" in row:
+        if "file" in row and not self.ctx["config"]["allow_missing_files"]:
             file_check = row["file"].strip()
             # Check for and log empty 'file' values.
             if len(file_check) == 0:
@@ -148,7 +149,7 @@ class AddMediaTask(Task):
                         )
                         self.ctx["log"].warning(message)
 
-                    if not check_file_exists(self.ctx["config"], additional_file_field_value):
+                    if not check_file_exists(self.ctx, additional_file_field_value):
                         self.testing_flags["missing_additional_files"] = True
                         message = (
                             'Additional file "'
@@ -171,7 +172,7 @@ class AddMediaTask(Task):
                         media_type = set_media_type(self.ctx, row[additional_file_field], additional_file_field, row)
                         validate_media_type_and_extensions(self.ctx, row[additional_file_field].strip(), media_type, self.field_configs["entity_field_definitions"])
 
-    def finish_check(self):
+    def finish_checks(self):
         if self.testing_flags["rows_with_missing_files"]:
             if self.ctx["config"]["allow_missing_files"] is True:
                 message = '"allow_missing_files" configuration setting is set to "true", and CSV "file" column values containing missing files were detected.'
@@ -188,13 +189,13 @@ class AddMediaTask(Task):
             message = 'OK, files named in "additional_files" CSV columns are all present.'
             self.ctx["log"].info(message)
 
-    def prepare_run(self):
+    def general_process(self):
         if self.ctx["config"]["nodes_only"] is False and self.ctx["config"]["keep_filename_parent_directory"] is False:
             self.ctx["log"].info(
                 "Parent directory names for files will not be used when creating Drupal media, but the directory names will appear in Workbench messages and log entries."
             )
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         if not value_is_numeric(row["node_id"]):
             row["node_id"] = get_nid_from_url_alias(self.ctx, row["node_id"])
         if not ping_node(self.ctx, row["node_id"]):
@@ -210,9 +211,9 @@ class AddMediaTask(Task):
             media_use_tid_value = None
 
         if len(row["file"].strip()) == 0:
-            self.ctx["log"].warning(f"Media for node {row['node_id']} not created since CSV column 'file' is empty.")
+            self.ctx["log"].warning(f"Media for node {row['node_id']} not created since CSV column \"file\" is empty.")
         else:
-            if not check_file_exists(self.ctx["config"], row["file"]):
+            if not check_file_exists(self.ctx, row["file"]):
                 message = f'File "{row["file"]}" identified in CSV "file" column for node ID {row["node_id"]} not found.'
                 self.ctx["log"].error(message)
                 if not self.ctx["config"]["allow_missing_files"]:
@@ -248,13 +249,13 @@ class AddMediaTask(Task):
             for (
                 additional_file_field,
                 additional_file_media_use_tid,
-            ) in self.ctx["additional_files_config"].items():
+            ) in self.field_configs["additional_files"].items():
                 if len(row[additional_file_field].strip()) == 0:
                     self.ctx["log"].warning(
                         f'Warning: Media for node "{row["node_id"]}" not created since CSV column "{additional_file_field}" is empty.',
                         log_only=self.ctx["config"]["progress_bar"]
                     )
-                elif not check_file_exists(self.ctx["config"], row[additional_file_field]):
+                elif not check_file_exists(self.ctx, row[additional_file_field]):
                     message = (
                         'Additional file "'
                         + row[additional_file_field]
@@ -271,7 +272,7 @@ class AddMediaTask(Task):
                         continue
                 else:
                     media_response_status_code = create_media(
-                        self.ctx["config"],
+                        self.ctx,
                         row[additional_file_field],
                         additional_file_field,
                         row["node_id"],

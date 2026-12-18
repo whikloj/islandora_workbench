@@ -5,15 +5,12 @@ Files islandora_check_test.py, islandora_paged_content_test.py, and islandora_ho
 contain tests that interact with an Islandora instance.
 """
 
-import sys
 import os
 import csv
 import glob
 import tempfile
-from pathlib import Path
 
 import pytest
-import subprocess
 import argparse
 import requests
 import json
@@ -22,19 +19,14 @@ import copy
 import re
 import shutil
 
-from islandora_workbench import utils, drupal
+from islandora_workbench import utils
 from islandora_workbench.drupal import client
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent.parent))
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent))
-import workbench_utils
-from WorkbenchConfig import WorkbenchConfig
-from workbench_test_class import (
-    WorkbenchTest,
-    collect_nids_from_create_output,
-    cleanup_paths,
-    WB_INTEGRATION_TEST_HOST,
-)
+from islandora_workbench.config import WorkbenchConfig
+from islandora_workbench.drupal.utils import issue_request
+from islandora_workbench.internal import ResponseTimeTracker
+from tests.workbench_test_class import (WorkbenchTest, collect_nids_from_create_output, cleanup_paths,
+                                        WB_INTEGRATION_TEST_HOST, run_workbench, TestReporter)
 
 
 class TestCreate(WorkbenchTest):
@@ -51,9 +43,9 @@ class TestCreate(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
 
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
         nids = collect_nids_from_create_output(create_output)
 
         try:
@@ -61,13 +53,12 @@ class TestCreate(WorkbenchTest):
         finally:
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     f"{configuration['host']}/node/{nid}",
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -78,6 +69,7 @@ class TestCreate(WorkbenchTest):
                     "metadata.csv.preprocessed",
                 ),
                 os.path.join(self.tests_dir, "assets", "create_test", "rollback.csv"),
+                os.path.join(self.tests_dir, "assets", "create_test", "rollback.yml"),
             )
 
 
@@ -116,22 +108,21 @@ class TestCreateFromFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
         nids = collect_nids_from_create_output(create_output)
         try:
             assert len(nids) == 3
         finally:
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     f"{configuration['host']}/node/{nid}",
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -141,6 +132,13 @@ class TestCreateFromFiles(WorkbenchTest):
                     "create_from_files_test",
                     "files",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "create_from_files_test",
+                    "files",
+                    "rollback.yml",
                 ),
             )
 
@@ -159,36 +157,35 @@ class TestCreateWithMaxNodeTitleLength(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
         output_lines = copy.copy(create_output)
         nids = collect_nids_from_create_output(create_output)
 
         try:
             assert re.search(
-                '"This here title is 32 chars lo" .record 03', output_lines
+                r'"This here title is 32 chars lo" .record 03', output_lines
             )
             assert re.search(
-                '"This here title is 34 chars lo" .record 04', output_lines
+                r'"This here title is 34 chars lo" .record 04', output_lines
             )
             assert re.search(
-                '"This here title is 36 chars lo" .record 05', output_lines
+                r'"This here title is 36 chars lo" .record 05', output_lines
             )
-            assert re.search('"This title is 28 chars long." .record 06', output_lines)
+            assert re.search(r'"This title is 28 chars long\." .record 06', output_lines)
             assert (
                 len(nids) == 6
             ), f"Expected 6 nodes to be created, but got {len(nids)}"
         finally:
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     f"{configuration['host']}/node/{nid}",
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 os.path.join(
@@ -199,6 +196,12 @@ class TestCreateWithMaxNodeTitleLength(WorkbenchTest):
                     "assets",
                     "max_node_title_length_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "max_node_title_length_test",
+                    "rollback.yml",
                 ),
                 create_config_file_path,
             )
@@ -221,10 +224,10 @@ class TestUpdateWithMaxNodeTitleLength(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
+        create_cmd = ["--config", create_config_file_path]
 
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
         nids = collect_nids_from_create_output(create_output)
 
         assert len(nids) == 6
@@ -256,13 +259,12 @@ class TestUpdateWithMaxNodeTitleLength(WorkbenchTest):
 
         for nid in nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 create_config_file_path,
                 "--quick_delete_node",
                 f"{configuration['host']}/node/{nid}",
             ]
-            subprocess.check_output(quick_delete_cmd)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             update_csv_file_name,
@@ -271,6 +273,12 @@ class TestUpdateWithMaxNodeTitleLength(WorkbenchTest):
                 "assets",
                 "max_node_title_length_test",
                 "rollback.csv",
+            ),
+            os.path.join(
+                self.tests_dir,
+                "assets",
+                "max_node_title_length_test",
+                "rollback.yml",
             ),
             os.path.join(
                 self.temp_dir, "create_max_node_title_length.csv.preprocessed"
@@ -289,9 +297,9 @@ class TestUpdateWithMaxNodeTitleLength(WorkbenchTest):
         }
         configuration = setup_nodes["workbench_user"].alter_configuration(configuration)
         update_config_file_path = self.write_config_and_get_path(configuration)
-        update_cmd = ["./workbench", "--config", update_config_file_path]
+        update_cmd = ["--config", update_config_file_path]
         # Run the update command.
-        subprocess.check_output(update_cmd, cwd=self.workbench_dir)
+        run_workbench(update_cmd, cwd=self.workbench_dir)
 
         # Fetch each node created in setup_nodes and check to see if its title is <= 30 chars long. All should be.
         try:
@@ -333,16 +341,20 @@ class TestCreateWithNewTypedRelation(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
 
-        create_cmd = ["./workbench", "--config", config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         namespace = argparse.Namespace()
         namespace.config = config_file_path
         namespace.check = False
         namespace.get_csv_template = None
         workbench_config = WorkbenchConfig(namespace)
-        config = workbench_config.get_config()
+        context = {
+            "config": workbench_config.get_config(),
+            "log": TestReporter(),
+        }
+        context["response_time_tracker"] = ResponseTimeTracker(context)
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -350,7 +362,7 @@ class TestCreateWithNewTypedRelation(WorkbenchTest):
             assert len(nids) == 1
 
             term_id = client.find_term_in_vocab(
-                config, "person", "Kirk, James T."
+                context, "person", "Kirk, James T."
             )
             assert term_id is not False
 
@@ -360,23 +372,36 @@ class TestCreateWithNewTypedRelation(WorkbenchTest):
                 + str(term_id)
                 + "?_format=json"
             )
-            drupal.issue_request(config, "DELETE", term_endpoint)
+            issue_request(context, "DELETE", term_endpoint)
         finally:
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     config_file_path,
                     "--quick_delete_node",
                     configuration["host"] + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 os.path.join(
                     self.temp_dir, "create_with_new_typed_relation.csv.preprocessed"
                 ),
                 config_file_path,
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "typed_relation_test",
+                    "input_data",
+                    "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "typed_relation_test",
+                    "input_data",
+                    "rollback.yml",
+                ),
             )
 
 
@@ -395,9 +420,9 @@ class TestDelete(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
 
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -420,6 +445,12 @@ class TestDelete(WorkbenchTest):
             nids_to_delete_file_path,
             nids_to_delete_file_path + ".preprocessed",
             create_config_file_path,
+            os.path.join(
+                self.tests_dir, "assets", "delete_test", "rollback.csv"
+            ),
+            os.path.join(
+                self.tests_dir, "assets", "delete_test", "rollback.yml"
+            )
         )
 
     def test_delete(self, setup_nodes):
@@ -432,13 +463,15 @@ class TestDelete(WorkbenchTest):
         }
         configuration = setup_nodes["workbench_user"].alter_configuration(configuration)
         delete_config_file_path = self.write_config_and_get_path(configuration)
-        delete_cmd = ["./workbench", "--config", delete_config_file_path]
-        delete_output = subprocess.check_output(delete_cmd, cwd=self.workbench_dir)
-        delete_output = delete_output.decode().strip()
+        delete_cmd = ["--config", delete_config_file_path]
+        proc = run_workbench(delete_cmd, cwd=self.workbench_dir)
+        delete_output = proc.stdout
         delete_lines = delete_output.splitlines()
+        # Filter to only lines that indicate a node was deleted.
+        delete_lines = [line for line in delete_lines if " deleted." in line]
 
         try:
-            assert len(delete_lines) == 5
+            assert len(delete_lines) == 3
 
             for nid in setup_nodes["nids"]:
                 node_url = configuration["host"] + "/node/" + str(nid) + "?_format=json"
@@ -462,10 +495,9 @@ class TestUpdate(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
         with tempfile.NamedTemporaryFile(
@@ -500,8 +532,8 @@ class TestUpdate(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         delete_config_file_path = self.write_config_and_get_path(configuration)
-        delete_cmd = ["./workbench", "--config", delete_config_file_path]
-        subprocess.check_output(delete_cmd, cwd=self.workbench_dir)
+        delete_cmd = ["--config", delete_config_file_path]
+        run_workbench(delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             nid_file_path,
@@ -515,6 +547,7 @@ class TestUpdate(WorkbenchTest):
             ),
             os.path.join(self.temp_dir, "create.csv.preprocessed"),
             os.path.join(self.tests_dir, "assets", "update_test", "rollback.csv"),
+            os.path.join(self.tests_dir, "assets", "update_test", "rollback.yml"),
             create_config_file_path,
             delete_config_file_path,
         )
@@ -533,8 +566,8 @@ class TestUpdate(WorkbenchTest):
         }
         configuration = setup_nodes["workbench_user"].alter_configuration(configuration)
         update_config_file_path = self.write_config_and_get_path(configuration)
-        update_cmd = ["./workbench", "--config", update_config_file_path]
-        subprocess.check_output(update_cmd, cwd=self.workbench_dir)
+        update_cmd = ["--config", update_config_file_path]
+        run_workbench(update_cmd, cwd=self.workbench_dir)
 
         # Confirm that fields have been updated.
         url = (
@@ -569,10 +602,10 @@ class TestImageAltText(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
 
-        create_cmd = ["./workbench", "--config", create_config_file_path]
+        create_cmd = ["--config", create_config_file_path]
 
-        create_output = subprocess.check_output(create_cmd)
-        create_output = create_output.decode().strip()
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
         with tempfile.NamedTemporaryFile(
@@ -592,13 +625,12 @@ class TestImageAltText(WorkbenchTest):
 
         for nid in nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 create_config_file_path,
                 "--quick_delete_node",
                 configuration["host"] + "/node/" + nid,
             ]
-            subprocess.check_output(quick_delete_cmd)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             create_config_file_path,
@@ -608,6 +640,12 @@ class TestImageAltText(WorkbenchTest):
                 "assets",
                 "alt_text_test",
                 "rollback.csv",
+            ),
+            os.path.join(
+                self.tests_dir,
+                "assets",
+                "alt_text_test",
+                "rollback.yml",
             ),
         )
 
@@ -623,8 +661,8 @@ class TestImageAltText(WorkbenchTest):
         }
         configuration = setup_nodes["workbench_user"].alter_configuration(configuration)
         update_config_file_path = self.write_config_and_get_path(configuration)
-        update_cmd = ["./workbench", "--config", update_config_file_path]
-        subprocess.check_output(update_cmd, cwd=self.workbench_dir)
+        update_cmd = ["--config", update_config_file_path]
+        run_workbench(update_cmd, cwd=self.workbench_dir)
 
         media_list_url = (
             f"{configuration['host']}/node/{setup_nodes['nids'][0]}/media?_format=json"
@@ -660,10 +698,10 @@ class TestCreateWithNonLatinText(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
+        create_cmd = ["--config", create_config_file_path]
 
-        create_output = subprocess.check_output(create_cmd)
-        create_output = create_output.decode().strip()
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
         with tempfile.NamedTemporaryFile(
@@ -705,8 +743,8 @@ class TestCreateWithNonLatinText(WorkbenchTest):
             }
             configuration = workbench_user.alter_configuration(configuration)
             delete_config_file_path = self.write_config_and_get_path(configuration)
-            delete_cmd = ["./workbench", "--config", delete_config_file_path]
-            subprocess.check_output(delete_cmd, cwd=self.workbench_dir)
+            delete_cmd = ["--config", delete_config_file_path]
+            run_workbench(delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -718,6 +756,12 @@ class TestCreateWithNonLatinText(WorkbenchTest):
                     "assets",
                     "non_latin_text_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "non_latin_text_test",
+                    "rollback.yml",
                 ),
                 os.path.join(
                     self.tests_dir,
@@ -760,10 +804,10 @@ class TestSecondaryTask(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
+        create_cmd = ["--config", create_config_file_path]
 
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -801,13 +845,12 @@ class TestSecondaryTask(WorkbenchTest):
         finally:
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     configuration["host"] + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -831,6 +874,12 @@ class TestSecondaryTask(WorkbenchTest):
                     "secondary_task_test",
                     "rollback.csv",
                 ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "secondary_task_test",
+                    "rollback.yml",
+                )
             )
 
 
@@ -879,9 +928,9 @@ class TestSecondaryTaskWithGoogleSheets(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
         nids = collect_nids_from_create_output(create_output)
 
         try:
@@ -910,13 +959,12 @@ class TestSecondaryTaskWithGoogleSheets(WorkbenchTest):
 
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     configuration["host"] + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 secondary_config_file_path,
@@ -926,6 +974,12 @@ class TestSecondaryTaskWithGoogleSheets(WorkbenchTest):
                     "assets",
                     "secondary_task_with_google_sheets_and_excel_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "secondary_task_with_google_sheets_and_excel_test",
+                    "rollback.yml",
                 ),
                 os.path.join(self.temp_dir, "google_sheet.csv"),
                 os.path.join(self.temp_dir, "google_sheet.csv.preprocessed"),
@@ -976,9 +1030,9 @@ class TestSecondaryTaskWithExcel(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -1008,13 +1062,12 @@ class TestSecondaryTaskWithExcel(WorkbenchTest):
 
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     configuration["host"] + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 secondary_config_file_path,
@@ -1024,6 +1077,12 @@ class TestSecondaryTaskWithExcel(WorkbenchTest):
                     "assets",
                     "secondary_task_with_google_sheets_and_excel_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "secondary_task_with_google_sheets_and_excel_test",
+                    "rollback.yml",
                 ),
                 os.path.join(self.temp_dir, "excel.csv"),
                 os.path.join(self.temp_dir, "excel.csv.preprocessed"),
@@ -1057,8 +1116,8 @@ class TestAdditionalFilesCreate(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        subprocess.check_output(create_cmd, cwd=self.workbench_dir)
+        create_cmd = ["--config", create_config_file_path]
+        run_workbench(create_cmd, cwd=self.workbench_dir)
 
         rollback_file_path = os.path.join(
             self.tests_dir, "assets", "additional_files_test", "rollback.csv"
@@ -1078,7 +1137,7 @@ class TestAdditionalFilesCreate(WorkbenchTest):
             media_list_response.status_code == 200
         ), f"Failed to fetch media list for node {nid}."
 
-        media_list_json = json.loads(media_list_response.text)
+        media_list_json = media_list_response.json()
         media_sizes = dict()
         media_use_tids = dict()
         for media in media_list_json:
@@ -1111,8 +1170,8 @@ class TestAdditionalFilesCreate(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         delete_config_file_path = self.write_config_and_get_path(configuration)
-        delete_cmd = ["./workbench", "--config", delete_config_file_path]
-        subprocess.check_output(delete_cmd, cwd=self.workbench_dir)
+        delete_cmd = ["--config", delete_config_file_path]
+        run_workbench(delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             create_config_file_path,
@@ -1121,6 +1180,9 @@ class TestAdditionalFilesCreate(WorkbenchTest):
             os.path.join(self.temp_dir, "create.csv.preprocessed"),
             os.path.join(
                 self.tests_dir, "assets", "additional_files_test", "rollback.csv"
+            ),
+            os.path.join(
+                self.tests_dir, "assets", "additional_files_test", "rollback.yml"
             ),
             os.path.join(self.temp_dir, "rollback.csv.preprocessed"),
         )
@@ -1159,7 +1221,7 @@ class TestAdditionalFilesCreate(WorkbenchTest):
             auth=(config["username"], config["password"]),
             verify=False,
         )
-        response_body = json.loads(response.text)
+        response_body = response.json()
         tid = response_body[0]["tid"][0]["value"]
         return tid
 
@@ -1180,9 +1242,9 @@ class TestAdditionalFilesCreateAllowMissingFilesFalse(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir, check=False)
+        create_output = proc.stdout.strip()
 
         create_log_file_path = os.path.join(
             self.tests_dir,
@@ -1200,24 +1262,23 @@ class TestAdditionalFilesCreateAllowMissingFilesFalse(WorkbenchTest):
             with open(create_log_file_path) as log_file:
                 log_data = log_file.read()
             assert re.search(
-                'Media for "additional_files" CSV column "tn" in row with ID "003" .* not created because CSV field is empty',
+                r'Media for "additional_files" CSV column "tn" in row with ID "003" .* not created because CSV field is empty',
                 log_data,
             )
             assert re.search(
-                'Media for file "https://islandora.io/xxxtttuuu.jpg" named in field "tn" of CSV row with ID "005" not created because file does not exist',
+                r'Media for file "https://islandora\.io/xxxtttuuu.jpg" named in field "tn" of CSV row with ID "005" not created because file does not exist',
                 log_data,
             )
             assert not re.search("Islandora Workbench successfully completed", log_data)
         finally:
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     configuration["host"] + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -1226,6 +1287,12 @@ class TestAdditionalFilesCreateAllowMissingFilesFalse(WorkbenchTest):
                     "assets",
                     "allow_missing_files_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "allow_missing_files_test",
+                    "rollback.yml",
                 ),
                 os.path.join(
                     self.temp_dir,
@@ -1252,9 +1319,9 @@ class TestAdditionalFilesCreateAllowMissingFilesTrue(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -1287,13 +1354,12 @@ class TestAdditionalFilesCreateAllowMissingFilesTrue(WorkbenchTest):
 
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     configuration["host"] + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -1302,6 +1368,12 @@ class TestAdditionalFilesCreateAllowMissingFilesTrue(WorkbenchTest):
                     "assets",
                     "allow_missing_files_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "allow_missing_files_test",
+                    "rollback.yml",
                 ),
                 os.path.join(
                     self.temp_dir,
@@ -1343,9 +1415,9 @@ class TestAdditionalFilesAddMediaAllowMissingFiles(WorkbenchTest):
             "add_media_additional_files.csv.template",
         )
 
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -1376,13 +1448,12 @@ class TestAdditionalFilesAddMediaAllowMissingFiles(WorkbenchTest):
 
         for nid in nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 create_config_file_path,
                 "--quick_delete_node",
                 configuration["host"] + "/node/" + nid,
             ]
-            subprocess.check_output(quick_delete_cmd)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             create_config_file_path,
@@ -1391,6 +1462,18 @@ class TestAdditionalFilesAddMediaAllowMissingFiles(WorkbenchTest):
             add_media_csv_file_path,
             os.path.join(self.temp_dir, "add_media_create_nodes.csv.preprocessed"),
             os.path.join(self.temp_dir, "add_media_additional_files.csv.preprocessed"),
+            os.path.join(
+                self.tests_dir,
+                "assets",
+                "allow_missing_files_test",
+                "rollback.csv",
+            ),
+            os.path.join(
+                self.tests_dir,
+                "assets",
+                "allow_missing_files_test",
+                "rollback.yml",
+            )
         )
 
     def test_false(self, setup_nodes):
@@ -1419,18 +1502,11 @@ class TestAdditionalFilesAddMediaAllowMissingFiles(WorkbenchTest):
         configuration = setup_nodes["workbench_user"].alter_configuration(configuration)
         add_media_config_file_path = self.write_config_and_get_path(configuration)
         add_media_cmd = [
-            "./workbench",
             "--config",
             add_media_config_file_path,
         ]
-        proc = subprocess.Popen(
-            add_media_cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
-        add_media_output = str(stdout.decode().strip())
+        proc = run_workbench(add_media_cmd, cwd=self.workbench_dir, check=False)
+        add_media_output = str(proc.stdout.strip())
 
         try:
             assert re.search(
@@ -1495,14 +1571,11 @@ class TestAdditionalFilesAddMediaAllowMissingFiles(WorkbenchTest):
         configuration = setup_nodes["workbench_user"].alter_configuration(configuration)
         add_media_config_file_path = self.write_config_and_get_path(configuration)
         add_media_cmd = [
-            "./workbench",
             "--config",
             add_media_config_file_path,
         ]
-        add_media_output = subprocess.check_output(
-            add_media_cmd, cwd=self.workbench_dir
-        )
-        add_media_output = add_media_output.decode().strip()
+        proc = run_workbench(add_media_cmd, cwd=self.workbench_dir)
+        add_media_output = proc.stdout.strip()
 
         try:
             assert re.search(
@@ -1564,8 +1637,8 @@ class TestExportCSVWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        subprocess.check_output(create_cmd, cwd=self.workbench_dir)
+        create_cmd = ["--config", create_config_file_path]
+        run_workbench(create_cmd, cwd=self.workbench_dir)
 
         # Get node IDs from rollback.csv generated by create task
         rollback_csv = os.path.join(test_assets_dir, "rollback.csv")
@@ -1587,13 +1660,12 @@ class TestExportCSVWithAdditionalFiles(WorkbenchTest):
         """Cleanup created nodes and exported files."""
         for nid in nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 create_config_file_path,
                 "--quick_delete_node",
                 configuration["host"] + "/node/" + nid,
             ]
-            subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         # Cleanup export directory
         if os.path.exists(export_dir):
@@ -1624,8 +1696,8 @@ class TestExportCSVWithAdditionalFiles(WorkbenchTest):
         }
         configuration = setup_nodes["workbench_user"].alter_configuration(configuration)
         export_config = self.write_config_and_get_path(configuration)
-        export_cmd = ["./workbench", "--config", export_config]
-        subprocess.check_output(export_cmd, cwd=self.workbench_dir)
+        export_cmd = ["--config", export_config]
+        run_workbench(export_cmd, cwd=self.workbench_dir)
 
         exported_csv = os.path.join(setup_nodes["export_dir"], "export_urls.csv")
 
@@ -1676,8 +1748,8 @@ class TestExportCSVWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         export_config = self.write_config_and_get_path(configuration)
-        export_cmd = ["./workbench", "--config", export_config]
-        subprocess.check_output(export_cmd, cwd=self.workbench_dir)
+        export_cmd = ["--config", export_config]
+        run_workbench(export_cmd, cwd=self.workbench_dir)
 
         exported_csv = os.path.join(setup_nodes["export_dir"], "export_files.csv")
         try:

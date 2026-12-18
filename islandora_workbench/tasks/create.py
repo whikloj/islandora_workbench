@@ -21,7 +21,7 @@ from islandora_workbench.tasks.base import Task, validate_media_type_and_extensi
 from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchValidationWarning, WorkbenchException
 from islandora_workbench.utils import get_file_hash_from_local, value_is_numeric, check_file_exists, \
     get_sequence_indicator_from_filename, file_is_utf8, truncate_csv_value, ping_remote_file, paged_content_ignore_file, \
-    get_page_title_from_template
+    get_page_title_from_template, convert_list_of_single_key_dicts_to_dict
 from islandora_workbench.internal import is_running_in_docker
 from islandora_workbench.checks.internal import check_rollback_file_path_directories
 from islandora_workbench.external_scripts import execute_entity_post_task_script
@@ -41,30 +41,27 @@ class CreateTask(Task):
     def __init__(self, ctx: dict):
         super().__init__(ctx)
         self.field_configs["required_bundle_fields"] = get_required_bundle_fields(
-            self.ctx["config"], "node", self.ctx["config"]["content_type"]
+            self.ctx, "node", self.ctx["config"]["content_type"]
         )
-        temp_required_fields = self.field_configs["required_bundle_fields"]
-        temp_required_fields.extend([self.id_field, "title"])
+        temp_required_fields = set(self.field_configs["required_bundle_fields"])
+        temp_required_fields.update([self.id_field, "title"])
         if (
             self.ctx["config"]["nodes_only"] is False
             and self.ctx["config"]["paged_content_from_directories"] is False
             and self.ctx["config"]["paged_content_from_directories_parents_exist"] is False
             and self.ctx["config"]["allow_missing_files"] is False
         ):
-            temp_required_fields.append("file")
+            temp_required_fields.add("file")
         if self.ctx['config']["id_field"] not in self.field_configs["entity_fields"]:
-            temp_required_fields.append(self.ctx['config']["id_field"])
+            temp_required_fields.add(self.ctx['config']["id_field"])
         self.required_fields = tuple(temp_required_fields)
 
         self.field_configs["entity_fields"] = list(
             get_entity_fields(self.ctx, "node", self.ctx['config']["content_type"]).keys()
         )
-        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "node", self.ctx['config']["content_type"])
+        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx, "node", self.ctx['config']["content_type"])
 
-        if "additional_files" in self.ctx["config"] and len(self.ctx["config"]["additional_files"]) > 0:
-            self.field_configs["additional_files"] = self.ctx["config"]["additional_files"]
-        else:
-            self.field_configs["additional_files"] = {}
+        self.field_configs["additional_files"] = convert_list_of_single_key_dicts_to_dict(self.ctx["config"].get("additional_files", []))
 
         if "output_csv" in self.config_keys and not self.is_check_mode:
             # Add a OutputCSVWriter instance to the context so we can write to the output CSV file from process_row().
@@ -242,7 +239,7 @@ class CreateTask(Task):
                     self.ctx["log"].error(message)
                     raise WorkbenchValidationException(message)
                 view_url = f'{self.ctx["config"]["host"]}/{node_exists_config[1].lstrip("/")}'
-                view_path_status_code = ping_view_endpoint(self.ctx["config"], view_url)
+                view_path_status_code = ping_view_endpoint(self.ctx, view_url)
                 if view_path_status_code != 200:
                     message = f'Cannot access View REST export configured in "node_exists_verification_view_endpoint" ({view_url}).'
                     self.ctx["log"].error(message)
@@ -260,7 +257,7 @@ class CreateTask(Task):
                     "require_entity_reference_views"] is True and "entity_reference_view_endpoints" not in self.ctx[
                     "config"]):
                     entity_reference_view_exists = ping_entity_reference_view_endpoint(
-                        self.ctx["config"], csv_column_header, self.field_configs["entity_field_definitions"][csv_column_header]["handler_settings"], )
+                        self.ctx, csv_column_header, self.field_configs["entity_field_definitions"][csv_column_header]["handler_settings"], )
                     if not entity_reference_view_exists:
                         console_message = ('Workbench cannot access the View "' +
                                            self.field_configs["entity_field_definitions"][csv_column_header]["handler_settings"]["view"][
@@ -277,7 +274,7 @@ class CreateTask(Task):
                     self.ctx["log"].warning(
                         message,
                         log_message=message + ' See the "Entity Reference Views fields" section of ' + "https://mjordan.github.io/islandora_workbench_docs/fields/#entity-reference-views-fields for more info."
-                        )
+                    )
 
         self.ctx["log"].info("OK, CSV column headers match Drupal field names.")
 
@@ -325,7 +322,7 @@ class CreateTask(Task):
             if bundle_name not in self.field_configs["media_bundle_field_definitions"]:
                 # It's a valid bundle so store the media bundle definition for later per-row field validation.
                 self.field_configs["media_bundle_field_definitions"][bundle_name] = get_field_definitions(
-                self.ctx["config"], "media", bundle_name
+                    self.ctx, "media", bundle_name
                 )
 
         # Check the configuration that is necessary for enabling use of term names in Entity Reference Views fields.
@@ -372,7 +369,7 @@ class CreateTask(Task):
                 raise WorkbenchValidationException(message)
 
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         """Check the current row for any issues."""
         csv_column_headers = copy.copy(self.ctx["csv"].field_names)
         row_id = row[self.id_field]
@@ -381,7 +378,7 @@ class CreateTask(Task):
 
         if "url_alias" in csv_column_headers:
             try:
-                validate_url_aliases_action(self.ctx["config"], row)
+                validate_url_aliases_action(self.ctx, row)
             except WorkbenchValidationException as e:
                 self.ctx["log"].error(str(e), log_only=True)
                 row_level_errors.append(str(e))
@@ -424,7 +421,7 @@ class CreateTask(Task):
                         message = ("CSV row with ID " + row[
                             self.ctx["config"]["id_field"]] + ' contains an empty "file" value.')
                         self.ctx["log"].warning(message)
-                    if not check_file_exists(self.ctx["config"], file_name):
+                    if not check_file_exists(self.ctx, file_name):
                         prefix = "Remote file" if file_name.lower().startswith("http") else "Local file"
                         message = (f'{prefix} "{file_name}" identified in CSV "file" column for row with ID "' +
                                    row_id + '" not found.')
@@ -453,14 +450,14 @@ class CreateTask(Task):
                 if "additional_files" in self.config_keys and len(self.ctx["config"]["additional_files"]) > 0:
                     # Check existence of files named in columns identified as 'additional_files' columns.
                     missing_additional_files = False
-                    for additional_file_field in self.field_configs["additional_files"]:
+                    for additional_file_field in self.field_configs["additional_files"].keys():
                         additional_file_value = row[additional_file_field].strip()
                         if len(additional_file_value) == 0:
                             message = ("CSV row with ID " + row[self.ctx["config"][
                                 "id_field"]] + ' contains an empty value in its "' + additional_file_field + '" column.')
                             self.ctx["log"].warning(message)
                             row_level_warnings.append(message)
-                        if not check_file_exists(self.ctx["config"], additional_file_value):
+                        if not check_file_exists(self.ctx, additional_file_value):
                             missing_additional_files = True
                             message = ('Additional file "' + additional_file_value
                                        + '" in CSV column "' + additional_file_field + '" in row with ID ' +
@@ -542,7 +539,7 @@ class CreateTask(Task):
                             for additional_page_media_use_term, additional_page_media_extension in extension_mapping.items():
                                 page_file_base_path, page_file_extension = os.path.splitext(page_file_name)
                                 if page_file_extension.lstrip(".") == additional_page_media_extension:
-                                    if check_file_exists(self.ctx["config"], page_file_name):
+                                    if not check_file_exists(self.ctx, page_file_name):
                                         if not file_is_utf8(page_file_name):
                                             message = (
                                                 'Additional page/child media file "' + page_file_name + '" in directory for row ID "' +
@@ -567,7 +564,7 @@ class CreateTask(Task):
                 media_type = set_media_type(
                     self.ctx, row["file"].strip(), "file", row
                 )
-                field_configs = get_field_definitions(self.ctx["config"], "media", media_type)
+                field_configs = get_field_definitions(self.ctx, "media", media_type)
                 validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, field_configs)
 
 
@@ -622,7 +619,7 @@ class CreateTask(Task):
         for field_name in self.field_types["taxonomy_term_reference"]:
             if field_name in row and row[field_name].strip() != "" and "vocabularies" in self.field_configs["entity_field_definitions"][field_name]:
                 try:
-                    validate_taxonomy_reference_value_action(self.ctx["config"], self.field_configs["entity_field_definitions"], field_name, row[field_name], row_number)
+                    validate_taxonomy_reference_value_action(self.ctx, self.field_configs["entity_field_definitions"], field_name, row[field_name], row_number)
                 except WorkbenchValidationException as e:
                     self.ctx["log"].warning(str(e), log_only=True)
                     row_level_warnings.append(str(e))
@@ -753,7 +750,7 @@ class CreateTask(Task):
             self.ctx["log"].info(f"Row {row_number} passed validation checks.", print_only=True)
 
 
-    def prepare_run(self):
+    def general_process(self):
         # Prepare for the create task (e.g., validate input, set up environment)
         if self.ctx["config"]["nodes_only"] is False and self.ctx["config"]["keep_filename_parent_directory"] is False:
             self.ctx["log"].info(
@@ -790,24 +787,22 @@ class CreateTask(Task):
         check_rollback_file_path_directories(self.ctx)
 
         if self.ctx["config"]["ignore_existing_parent_ids"] is True:
-            workbench_execution_start_time = "{:%Y-%m-%d %H:%M:%S}".format(
-                datetime.datetime.now()
-            )
+            # todo: variable is never used.
+            workbench_execution_start_time = self.ctx["EXECUTION_START_TIME"].strftime(":%Y-%m-%d %H:%M:%S")
 
         else:
             message = "'ignore_existing_parent_ids' is set to false, parent IDs from previous Workbench sessions will be used."
             self.ctx["log"].info(message)
 
         # If this is a secondary task, use the primary tasks execution start time.
-        if os.environ.get("ISLANDORA_WORKBENCH_SECONDARY_TASKS") is not None:
-            if os.path.abspath(self.ctx["config"]["config_file"]) in json.loads(
-                    os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"]
-            ):
-                # Ensure that query_csv_id_to_node_id_map_for_parents is True.
-                self.ctx["config"]["query_csv_id_to_node_id_map_for_parents"] = True
-                workbench_execution_start_time = os.environ.get(
-                    "ISLANDORA_WORKBENCH_PRIMARY_TASK_EXECUTION_START_TIME"
-                )
+        if (
+                os.environ.get("ISLANDORA_WORKBENCH_SECONDARY_TASKS") is not None
+                and os.path.abspath(self.ctx["config"]["config_file"]) in json.loads(os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"])
+        ):
+            # todo: variable is never used.
+            workbench_execution_start_time = os.environ.get(
+                "ISLANDORA_WORKBENCH_PRIMARY_TASK_EXECUTION_START_TIME"
+            )
 
         self.ctx["rollback"] = RollbackMgr(self.ctx)
         if self.ctx["config"]["progress_bar"] is True:
@@ -826,10 +821,6 @@ class CreateTask(Task):
                 "'log_term_creation' configuration setting is False. Creation of new taxonomy terms will not be logged."
             )
 
-        if "parent_id" in self.ctx["csv"].field_names and self.ctx["config"]["query_csv_id_to_node_id_map_for_parents"] is False and self.ctx["config"]["recovery_mode_starting_from_node_id"] is False:
-            message = "Only node IDs for parents created during this session will be used (not using the CSV ID to node ID map)."
-            self.ctx["log"].warning(message)
-
         if self.ctx["config"]["query_csv_id_to_node_id_map_for_parents"] is True and self.ctx["config"][
             "ignore_duplicate_parent_ids"] is True:
             message = "Ignoring duplicate parent IDs in the CSV ID to node ID map; only the most recent entries will be used."
@@ -844,7 +835,7 @@ class CreateTask(Task):
             raise WorkbenchException(message)
 
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         # Implement the logic to process each row for the create task
         if isinstance(row, str):
             self.ctx["log"].error(f"Row {row_number} is a string, expected a dictionary. Skipping this row.")
@@ -884,7 +875,7 @@ class CreateTask(Task):
                 and self.ctx["config"]["paged_content_from_directories_parents_exist"] is False
                 and len(self.ctx["config"]["node_exists_verification_view_endpoint"]) > 0
         ):
-            candidate_node_id = verify_node_exists_by_key(self.ctx["config"], copy.copy(row))
+            candidate_node_id = verify_node_exists_by_key(self.ctx, copy.copy(row))
             if candidate_node_id is not False:
                 message = f"Item in row {row[self.ctx['config']['id_field']]} appears to already be in Drupal ({self.ctx['config']['host']}/node/{candidate_node_id}), skipping it."
                 self.ctx["log"].warning(message)
@@ -938,7 +929,7 @@ class CreateTask(Task):
                 if not value_is_numeric(field_member_of_value):
                     # Get the node ID for each item in the list.
                     field_member_of_value_nid = get_nid_from_url_alias(
-                        self.ctx["config"], field_member_of_value
+                        self.ctx, field_member_of_value
                     )
                     if field_member_of_value_nid is False:
                         message = f'Node identified in "field_member_of" ({field_member_of_value}) in CSV row with ID "{id_field}" cannot be found or accessed.'
@@ -1002,7 +993,7 @@ class CreateTask(Task):
             if len(str(row[custom_field]).strip()) == 0:
                 continue
 
-            if len(self.field_configs["additional_files"]) > 0 and custom_field in self.field_configs["additional_files"].keys():
+            if custom_field in self.field_configs["additional_files"].keys():
                 continue
 
             # This field can exist in the CSV to create parent/child
@@ -1026,7 +1017,7 @@ class CreateTask(Task):
             field = WorkbenchFieldFactory.get_field_handler(
                 self.field_configs["entity_field_definitions"][custom_field]["field_type"]
             )
-            node = field.create(self.ctx["config"], self.field_configs["entity_field_definitions"], node, row, custom_field)
+            node = field.create(self.ctx, self.field_configs["entity_field_definitions"], node, row, custom_field)
 
             # If the user has configured Workbench to not query the CSV ID to node ID map,
             # use the in-session node_ids list to track and assign parent node IDs.
@@ -1062,10 +1053,10 @@ class CreateTask(Task):
             if ("parent_id" in row and row["parent_id"] is not None and self.ctx["config"][
                 "query_csv_id_to_node_id_map_for_parents"] is True):
                 self.ctx["node_map"].add_mapping(
-                    row["parent_id"], row["field_member_of"], id_field, node_id
+                    row["field_member_of"], row["parent_id"], node_id, id_field
                 )
             else:
-                self.ctx["node_map"].add_mapping("", "", id_field, node_id)
+                self.ctx["node_map"].add_mapping("", "", node_id, id_field)
 
 
             file_column = row["file"] if "file" in row else ""
@@ -1090,8 +1081,6 @@ class CreateTask(Task):
                     f'Node for "{row["title"]}" (record {id_field}) created at {node_uri}{row_position_message}.'
                 )
 
-            self.ctx["log"].info(
-                'Node for "%s" (record %s) created at %s.', row["title"], id_field, node_uri, )
             if "output_csv" in self.ctx["config"].keys():
                 # We pass a copy of the row into this function because Python.
                 self.ctx["output_csv_writer"].write_to_output_csv(
@@ -1124,7 +1113,7 @@ class CreateTask(Task):
                 if (
                         self.ctx["config"]["nodes_only"] is False
                         and self.ctx["config"]["paged_content_from_directories"] is False
-                        and check_file_exists(self.ctx["config"], row["file"].strip()) is False
+                        and check_file_exists(self.ctx, row["file"].strip()) is False
                 ):
                     message = (
                             f"No media for {node_uri} created since the file named the input CSV's \"file\" column (row with ID '{id_field}') could not be found."
@@ -1150,7 +1139,7 @@ class CreateTask(Task):
                 and len(row["file"].strip()) != 0
             ):
                 media_response_status_code = create_media(
-                    self.ctx["config"], row["file"], "file", node_id, row_for_media
+                    self.ctx, row["file"], "file", node_id, row_for_media
                 )
                 if media_response_status_code in allowed_media_response_codes:
                     self.ctx["log"].info("+ Media for " + row["file"] + " created.", log_only=self.ctx["config"]["progress_bar"])
@@ -1187,7 +1176,7 @@ class CreateTask(Task):
                             return
 
                         filename = row[additional_file_field].strip()
-                        file_exists = check_file_exists(self.ctx["config"], filename)
+                        file_exists = check_file_exists(self.ctx, filename)
                         if not file_exists:
                             message = f'Media for file "{filename}" named in field "{additional_file_field}" of CSV row with ID "{row[self.id_field]}" not created because file does not exist.'
                             self.ctx["log"].error(
@@ -1200,7 +1189,7 @@ class CreateTask(Task):
                                 return
 
                         media_response_status_code = create_media(
-                            self.ctx["config"],
+                            self.ctx,
                             row[additional_file_field],
                             additional_file_field,
                             node_id,
@@ -1239,11 +1228,6 @@ class CreateTask(Task):
         else:
             self.ctx["log"].error(f"Node for CSV record {id_field} not created. See log for more information.")
             return
-
-    def finish_check(self):
-        # Finalize the create task (e.g., summarize results, clean up)
-        pass
-
 
     def create_children_from_directory(
         self, parent_csv_record: dict, parent_node_id: str
@@ -1429,9 +1413,6 @@ class CreateTask(Task):
                 node_json["created"] = [{"value": parent_csv_record["created"]}]
 
             if len(inherited_fields) > 0:
-                # Importing the workbench_fields module at the top of this module with the
-                # rest of the imports causes a circular import exception, so we do it here.
-                import workbench_fields
 
                 for inherited_field in inherited_fields:
                     # These fields are populated above.
@@ -1446,7 +1427,7 @@ class CreateTask(Task):
 
                     # Assemble Drupal field structures from CSV data. If new field types are added to
                     # fields.py, they need to be registered in the following if/elif/else block.
-                    field = workbench_fields.WorkbenchFieldFactory.get_field_handler(
+                    field = WorkbenchFieldFactory.get_field_handler(
                         self.field_configs["entity_field_definitions"][inherited_field]["field_type"]
                     )
                     node_json = field.create(
@@ -1466,7 +1447,7 @@ class CreateTask(Task):
 
                 node_nid = get_nid_from_url_alias(self.ctx["config"], node_uri)
 
-                self.ctx["node_map"].add_mapping(parent_id, parent_node_id, page_file_name, node_nid)
+                self.ctx["node_map"].add_mapping(parent_node_id, parent_id, node_nid, page_file_name)
 
                 page_file_path = os.path.join(page_dir_name, page_file_name)
                 self.ctx["rollback"].write_rollback_node_id(
@@ -1482,7 +1463,7 @@ class CreateTask(Task):
                 fake_csv_record["file"] = page_file_path
                 fake_csv_record[self.id_field] = parent_csv_record[self.id_field]
                 media_response_status_code = create_media(
-                    self.ctx["config"], page_file_path, "file", str(node_nid), fake_csv_record
+                    self.ctx, page_file_path, "file", str(node_nid), fake_csv_record
                 )
 
                 if media_response_status_code in [201, 204]:
@@ -1522,10 +1503,10 @@ class CreateTask(Task):
                                     + additional_page_media_extension.strip()
                                 )
                                 if check_file_exists(
-                                    self.ctx["config"], additional_page_media_file_path
+                                    self.ctx, additional_page_media_file_path
                                 ):
                                     media_response_status_code = create_media(
-                                        self.ctx["config"],
+                                        self.ctx,
                                         additional_page_media_file_path,
                                         None,
                                         str(node_nid),

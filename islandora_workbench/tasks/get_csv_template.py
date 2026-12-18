@@ -1,3 +1,4 @@
+import csv
 import os
 from typing import Union
 
@@ -20,18 +21,18 @@ class GetCsvTemplateTask(Task):
         # This only runs, it has no --check action.
         pass
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         # This only runs, it has no --check action.
         pass
 
-    def prepare_run(self):
+    def general_process(self):
         """Generates a CSV file template for node import based on field definitions.
            Parameters
            :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
            :param args: Namespace - The command-line arguments passed to Workbench.
            """
         self.field_configs["entity_field_definitions"] = get_field_definitions(
-            self.ctx["config"], "node", self.ctx['config']["content_type"]
+            self.ctx, "node", self.ctx['config']["content_type"]
         )
 
         field_labels = dict()
@@ -124,6 +125,6 @@ class GetCsvTemplateTask(Task):
 
         self.ctx["log"].info(f"CSV template saved at {csv_file_path}.")
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         # This only runs to produce a CSV template, it does not process rows.
         pass

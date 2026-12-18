@@ -18,6 +18,7 @@ from islandora_workbench.data_io.csv import csv_process, csv_cache
 from islandora_workbench.drupal import utils, node, file, client
 from islandora_workbench.drupal.utils import get_preprocessed_file_path
 from islandora_workbench.config import WorkbenchConfig
+from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.internal import ResponseTimeTracker
 from islandora_workbench.utils import compare_strings, split_geolocation_string, split_link_string, \
     split_authority_link_string, split_typed_relation_string, split_media_track_string, convert_semver_to_number, \
@@ -1929,7 +1930,7 @@ class TestGeneralTests:
         mock_ping_content_type.return_value = 404
         self.ctx["config"]["content_type"] = "invalid_content_type"
 
-        with pytest.raises(SystemExit) as exit_return:
+        with pytest.raises(WorkbenchException) as exit_return:
             client.get_entity_fields(
                 self.ctx, "node", "invalid_content_type"
             )

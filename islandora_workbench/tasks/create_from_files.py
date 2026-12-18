@@ -24,17 +24,21 @@ class CreateFromFilesTask(Task):
 
     name = "create_from_files"
     required_config_keys = ("task", "host", "username", "password")
+    is_use_csv = False
 
     def __init__(self, ctx: dict):
         super().__init__(ctx)
         self.required_fields = tuple(get_required_bundle_fields(
-            self.ctx["config"], "node", self.ctx["config"]["content_type"]
+            self.ctx, "node", self.ctx["config"]["content_type"]
             ))
-        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx["config"], "node")
+        self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx, "node", self.ctx["config"]["content_type"])
+        self.field_configs["entity_fields"] = list(
+            get_entity_fields(self.ctx, "node", self.ctx['config']["content_type"]).keys()
+        )
         if "additional_files" in self.ctx["config"] and len(self.ctx["config"]["additional_files"]) > 0:
             self.field_configs["additional_files"] = self.ctx["config"]["additional_files"]
         else:
-            self.field_configs["additional_files"] = {}
+            self.field_configs["additional_files"] = []
         if "output_csv" in self.config_keys:
             fields_to_exclude = copy.copy(self.RESERVED_FIELDS)
             fields_to_exclude.extend(self.field_configs["additional_files"].keys())
@@ -72,9 +76,6 @@ class CreateFromFilesTask(Task):
             self.ctx["log"].error(message)
             raise WorkbenchValidationException(message)
 
-        self.field_configs["entity_fields"] = list(
-            get_entity_fields(self.ctx, "node", self.ctx['config']["content_type"]).keys()
-        )
 
     def rows(self):
         # No CSV for create_from_files, so return an iterator over the files in the input directory.
@@ -83,7 +84,7 @@ class CreateFromFilesTask(Task):
         for file in files:
             yield file
 
-    def prepare_run(self):
+    def general_process(self):
         # Prepare for the create_from_files task (e.g., validate input, set up environment)
         self.ctx["rollback"] = RollbackMgr(self.ctx)
         if self.ctx["config"]["progress_bar"] is True:
@@ -92,7 +93,7 @@ class CreateFromFilesTask(Task):
                 ) else 0
             self.ctx["progress_bar"] = InitBar(size=row_count, title=f"Running {self.name} task")
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         # Implement the logic to process each row for the create_from_files task
         file_name = str(row)  # For readability, we can refer to the row as file_name since it's a file name in this context.
         if (
@@ -100,16 +101,20 @@ class CreateFromFilesTask(Task):
             and value_is_numeric(self.ctx["config"]["recovery_mode_starting_from_node_id"]) is True
         ):
             nid_in_map = self.ctx["node_map"].get_node_id_recovery_mode(file_name)
-            if nid_in_map is not False or not None:
+            if nid_in_map is not None:
                 message = f"File {file_name} has already been ingested at ({self.ctx['config']['host']}/node/{nid_in_map}), skipping it."
                 self.ctx["log"].info(message)
                 return
-            if file_name.startswith("rollback.") and file_name.endswith("csv"):
-                return
-            if self.ctx["config"]["csv_id_to_node_id_map_path"] is not False and str(file_name).endswith(
-                    self.ctx["config"]["csv_id_to_node_id_map_path"]
-            ):
-                return
+
+        # Don't try to process a rollback CSV file or rollback Yaml configuration.
+        if file_name.startswith("rollback.") and (file_name.endswith("csv") or file_name.endswith("yml")):
+            return
+
+        # Don't try to process the Node to ID mapping database file.
+        if self.ctx["config"]["csv_id_to_node_id_map_path"] is not False and str(file_name).endswith(
+                self.ctx["config"]["csv_id_to_node_id_map_path"]
+        ):
+            return
 
         filename_without_extension = os.path.splitext(file_name)[0]
         if len(filename_without_extension) > self.ctx["config"]["max_node_title_length"]:
@@ -123,9 +128,8 @@ class CreateFromFilesTask(Task):
         node_json = {"type": [{"target_id": self.ctx["config"]["content_type"], "target_type": "node_type"}],
             "title": [{"value": filename_without_extension}], }
 
-        entity_fields = get_entity_fields(self.ctx, "node", self.ctx["config"]["content_type"]).keys()
-        if "field_model" in entity_fields:
-            islandora_model = set_model_from_extension(file_name, self.ctx["config"])
+        if "field_model" in self.field_configs["entity_fields"]:
+            islandora_model = set_model_from_extension(file_name, self.ctx)
             node_json["field_model"] = [{"target_id": islandora_model, "target_type": "taxonomy_term"}]
 
         response_data, response_meta = create_node(self.ctx, node_json)
@@ -175,7 +179,7 @@ class CreateFromFilesTask(Task):
                 fake_csv_record["image_alt_text"] = filename_without_extension
 
             media_response_status_code = create_media(
-                self.ctx["config"], file_name, "file", node_nid, fake_csv_record
+                self.ctx, file_name, "file", node_nid, fake_csv_record
             )
             if media_response_status_code in [201, 204]:
                 self.ctx["log"].info(
@@ -186,6 +190,6 @@ class CreateFromFilesTask(Task):
             if self.ctx["config"]["progress_bar"] is True:
                 self.ctx["progress_bar"].updateAmount(row_number)
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         # No CSV so no row checking for create_from_files.
         pass

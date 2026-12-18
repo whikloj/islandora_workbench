@@ -1,11 +1,10 @@
 import copy
 import json
-import logging
 import os
 import re
 import shutil
 import urllib.parse
-from typing import Union, OrderedDict, Optional
+from typing import Union, Optional
 
 import requests
 from unidecode import unidecode
@@ -32,14 +31,14 @@ def delete_file(config: dict, file_to_delete: Union[str, int]) -> bool:
 
 
 def get_file_hash_from_drupal(
-    config: dict, file_uuid: str, algorithm: str
+    ctx: dict, file_uuid: str, algorithm: str
 ) -> Union[bool, str]:
     """Query the Integration module's hash controller at '/islandora_workbench_integration/file_hash'
     to get the hash of the file identified by file_uuid.
     Parameters
         ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
+        ctx : dict
+            The context dictionary containing configuration settings and logging context.
         file_uuid : string
             The file's UUID.
         algorithm : string
@@ -50,27 +49,25 @@ def get_file_hash_from_drupal(
             The requested hash or False on failure.
     """
     url = (
-        config["host"]
+        ctx["config"]["host"]
         + "/islandora_workbench_integration/file_hash?file_uuid="
         + file_uuid
         + "&algorithm="
         + algorithm
     )
-    response = issue_request(config, "GET", url)
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         try:
             response_body = response.json()
             return response_body[0]["checksum"]
         except requests.exceptions.JSONDecodeError as e:
-            logging.warning("Unable to decode JSON response: %s", e)
+            ctx["log"].warning(f"Unable to decode JSON response: {e}")
     else:
-        logging.warning(
-            "Request to get %s hash for file %s returned a %s status code",
-            algorithm,
-            file_uuid,
-            response.status_code,
+        ctx["log"].warning(
+            f"Request to get {algorithm} hash for file {file_uuid} returned a {response.status_code} status code",
+            log_only=True
         )
-        return False
+    return False
 
 
 def create_file(
@@ -128,14 +125,14 @@ def create_file(
         is_remote = True
     elif os.path.isabs(filename):
         # Validate that the file exists
-        if not check_file_exists(ctx["config"], filename):
+        if not check_file_exists(ctx, filename):
             ctx["log"].error(
                 f'File not created for CSV row "{node_csv_row[ctx["config"]["id_field"]]}": file "{filename}" does not exist.',
             )
             return False
         file_path = filename
     else:
-        if not check_file_exists(ctx["config"], filename):
+        if not check_file_exists(ctx, filename):
             ctx["log"].error(
                 f'File not created for CSV row "{node_csv_row[ctx["config"]["id_field"]]}": file "{filename}" does not exist.',
             )
@@ -165,18 +162,15 @@ def create_file(
     ascii_only = string_is_ascii(filename)
     if ascii_only is False:
         filename = unidecode(filename)
-        logging.warning(
-            "Filename '"
-            + original_filename
-            + "' contains non-ASCII characters, normalized to '"
-            + filename
-            + "'."
+        ctx["log"].warning(
+            f"Filename '{original_filename}' contains non-ASCII characters, normalized to '{filename}'.",
+            log_only=True
         )
 
     file_endpoint_path = (
         "/file/upload/media/" + media_type + "/" + media_file_field + "?_format=json"
     )
-    if config["keep_filename_parent_directory"] is True:
+    if ctx["config"]["keep_filename_parent_directory"] is True:
         remote_filename = filename
     else:
         remote_filename = os.path.basename(filename)
@@ -192,86 +186,60 @@ def create_file(
 
     try:
         file_response = issue_request(
-            config, "POST", file_endpoint_path, file_headers, "", binary_data
+            ctx, "POST", file_endpoint_path, file_headers, "", binary_data
         )
         if file_response.status_code == 201:
             file_json = json.loads(file_response.text)
             file_id = file_json["fid"][0]["value"]
             # For now, we can only validate checksums for files named in the 'file' CSV column.
             # See https://github.com/mjordan/islandora_workbench/issues/307.
-            if config["fixity_algorithm"] is not None and file_fieldname == "file":
+            if ctx["config"]["fixity_algorithm"] is not None and file_fieldname == "file":
                 file_uuid = file_json["uuid"][0]["value"]
                 hash_from_drupal = get_file_hash_from_drupal(
-                    config, file_uuid, config["fixity_algorithm"]
+                    ctx, file_uuid, ctx["config"]["fixity_algorithm"]
                 )
-                hash_from_local = get_file_hash_from_local(file_path, config["fixity_algorithm"])
+                hash_from_local = get_file_hash_from_local(file_path, ctx["config"]["fixity_algorithm"])
                 if hash_from_drupal == hash_from_local:
-                    logging.info(
-                        'Local and Drupal %s checksums for file "%s" (%s) match.',
-                        config["fixity_algorithm"],
-                        file_path,
-                        hash_from_local,
+                    ctx["log"].info(
+                        f'Local and Drupal {ctx["config"]["fixity_algorithm"]} checksums for file "{file_path}" ({hash_from_local}) match.',
+                        log_only=True
                     )
                 else:
-                    print(
-                        "Warning: local and Drupal checksums for '"
-                        + file_path
-                        + "' do not match. See the log for more detail."
-                    )
-                    logging.warning(
-                        'Local and Drupal %s checksums for file "%s" (named in CSV row "%s") do not match (local: %s, Drupal: %s).',
-                        config["fixity_algorithm"],
-                        file_path,
-                        node_csv_row[config["id_field"]],
-                        hash_from_local,
-                        hash_from_drupal,
+                    ctx["log"].warning(
+                        f"local and Drupal checksums for '{file_path}' do not match. See the log for more detail.",
+                        log_message=f'Local and Drupal {ctx["config"]["fixity_algorithm"]} checksums for file "{file_path}" (named in CSV row "{node_csv_row[ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, Drupal: {hash_from_drupal}).'
                     )
                 if "checksum" in node_csv_row:
                     if hash_from_local == node_csv_row["checksum"].strip():
-                        logging.info(
-                            'Local %s checksum and value in the CSV "checksum" field for file "%s" (%s) match.',
-                            config["fixity_algorithm"],
-                            file_path,
-                            hash_from_local,
+                        ctx["log"].info(
+                            f'Local {ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{file_path}" ({hash_from_local}) match.',
+                            log_only=True
                         )
                     else:
-                        print(
-                            "Warning: local checksum and value in CSV for '"
-                            + file_path
-                            + "' do not match. See the log for more detail."
+                        ctx["log"].warning(
+                            f"local checksum and value in CSV for '{file_path}' do not match. See the log for more detail.",
+                            log_message=f'Local {ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{file_path}" (named in CSV row "{node_csv_row[ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, CSV: {node_csv_row["checksum"]}).'
                         )
-                        logging.warning(
-                            'Local %s checksum and value in the CSV "checksum" field for file "%s" (named in CSV row "%s") do not match (local: %s, CSV: %s).',
-                            config["fixity_algorithm"],
-                            file_path,
-                            node_csv_row[config["id_field"]],
-                            hash_from_local,
-                            node_csv_row["checksum"],
-                        )
-            if is_remote and config["delete_tmp_upload"] is True:
+            if is_remote and ctx["config"]["delete_tmp_upload"] is True:
                 containing_folder = os.path.join(
-                    config["temp_dir"],
-                    re.sub("[^A-Za-z0-9]+", "_", node_csv_row[config["id_field"]]),
+                    ctx["config"]["temp_dir"],
+                    re.sub("[^A-Za-z0-9]+", "_", node_csv_row[ctx["config"]["id_field"]]),
                 )
                 try:
                     # E.g., on Windows, "[WinError 32] The process cannot access the file because it is being used by another process"
                     shutil.rmtree(containing_folder)
                 except PermissionError as e:
-                    logging.error(e)
+                    ctx["log"].error(e, log_only=True)
 
             return file_id
         else:
-            logging.error(
-                'File not created for "'
-                + file_path
-                + '", POST request to "%s" returned an HTTP status code of "%s" and a response body of %s.',
-                file_endpoint_path,
-                file_response.status_code,
-                file_response.content,
+            ctx["log"].error(
+                f'File not created for "{file_path}", POST request to "{file_endpoint_path}" returned an HTTP status code of "{file_response.status_code}" and a response body of {file_response.content}.',
+                log_only=True
             )
             return False
     except requests.exceptions.RequestException as e:
-        logging.error(e)
+        ctx["log"].error(e, log_only=True)
         return False
 
 
@@ -290,7 +258,7 @@ def download_file_from_drupal(
     :return: str|bool - The path to the downloaded file, or False on failure
     """
     if ctx["config"].get("export_file_directory") is None:
-        logging.error("export_file_directory is not configured")
+        ctx["log"].error("export_file_directory is not configured", log_only=True)
         return False
 
     if not os.path.exists(ctx["config"]["export_file_directory"]):
@@ -298,11 +266,12 @@ def download_file_from_drupal(
             os.mkdir(ctx["config"]["export_file_directory"])
         except Exception as e:
             message = f'Path "export_file_directory" ("{ctx["config"]["export_file_directory"]}") is not writable: {str(e)}'
-            ctx["log"].error(message)
+            ctx["log"].error(message, log_only=True)
             raise WorkbenchException("Error: " + message + " See log for more detail.")
     else:
         ctx["log"].info(
-            f'Path "export_file_directory" ("{ctx["config"]["export_file_directory"]}") already exists.'
+            f'Path "export_file_directory" ("{ctx["config"]["export_file_directory"]}") already exists.',
+            log_only=True
         )
 
     media_list = get_media_list(ctx, node_id, media_list)
@@ -336,7 +305,8 @@ def download_file_from_drupal(
                 f.write(file_download_response.content)
                 filename_for_logging = os.path.basename(downloaded_file_path)
                 ctx["log"].info(
-                    f'File "{filename_for_logging}" downloaded for node {node_id}.'
+                    f'File "{filename_for_logging}" downloaded for node {node_id}.',
+                    log_only=True
                 )
                 return (
                     downloaded_file_path
@@ -345,9 +315,10 @@ def download_file_from_drupal(
                 )
             else:
                 ctx["log"].error(
-                    f"File download failed for node {node_id}: {file_url} (HTTP {file_download_response.status_code})"
+                    f"File download failed for node {node_id}: {file_url} (HTTP {file_download_response.status_code})",
+                    log_only=True
                 )
                 return False
     except Exception as e:
-        ctx["log"].error(f"File download failed for node {node_id}: {str(e)}")
+        ctx["log"].error(f"File download failed for node {node_id}: {str(e)}", log_only=True)
         return False

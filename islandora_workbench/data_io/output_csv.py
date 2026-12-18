@@ -111,7 +111,7 @@ class OutputCSVWriter:
                 for field_name in node_dict:
                     if field_name.startswith("field_"):
                         row[field_name] = serialize_field_json(
-                            self.ctx["config"], self.field_definitions, field_name, node_dict[field_name]
+                            self.ctx, self.field_definitions, field_name, node_dict[field_name]
                         )
 
                 row.update(input_csv_row)

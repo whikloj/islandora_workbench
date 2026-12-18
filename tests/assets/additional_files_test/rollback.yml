@@ -1,8 +1,0 @@
-task: delete
-host: https://islandora.io
-username: admin
-password: password
-input_dir: tests/assets/additional_files_test
-input_csv: rollback.csv
-standalone_media_url: true
-secure_ssl_only: false

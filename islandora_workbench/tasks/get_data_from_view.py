@@ -19,7 +19,7 @@ class GetDataFromViewTask(Task):
 
         view_url = f'{self.ctx["config"]["host"]}/{self.ctx["config"]["view_path"].lstrip(" / ")}?page=0&{view_parameters}'
 
-        response = ping_view_endpoint(self.ctx["config"], view_url)
+        response = ping_view_endpoint(self.ctx, view_url)
         view_url_for_message = f'{self.ctx["config"]["host"]}/{self.ctx["config"]["view_path"].lstrip("/")}'
         if response != 200:
             message = f"Cannot access View at {view_url_for_message}."
@@ -55,11 +55,11 @@ class GetDataFromViewTask(Task):
         with open(csv_file_path, "a") as csv_file_path_file:
             if not csv_file_path_file.writable():
                 message = f'Path to CSV file "{csv_file_path}" is not writable.'
-                self.ctx["log"].error(message)
+                self.ctx["log"].error(message, log_only=True)
                 raise WorkbenchValidationException(message)
             else:
                 message = f"CSV output file location at {csv_file_path} is writable."
-                self.ctx["log"].info(message)
+                self.ctx["log"].info(message, log_only=True)
 
         if os.path.exists(csv_file_path):
             os.unlink(csv_file_path)
@@ -73,11 +73,11 @@ class GetDataFromViewTask(Task):
         self.ctx["log"].info(config_and_data_appear_to_be_valid_message)
 
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         # Not using a CSV, so not checking each row.
         pass
 
-    def prepare_run(self):
+    def general_process(self):
         message = f'"Get data from View" task started using config file {self.ctx["config"]["config_file"]}.'
         self.ctx["log"].info(message)
 
@@ -87,6 +87,6 @@ class GetDataFromViewTask(Task):
         message = f"CSV file is available at {csv_file_path}."
         self.ctx["log"].info(message)
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         # Just downloading all the data from a view, so not processing each row.
         pass

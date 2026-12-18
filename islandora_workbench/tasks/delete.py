@@ -17,11 +17,11 @@ class DeleteTask(Task):
         # Only default checks and checks for required config and fields for delete task.
         pass
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         # Only default checks for column count and required fields for delete task.
         pass
 
-    def prepare_run(self):
+    def general_process(self):
         if self.ctx["config"]["prompt_user_before_delete_task"] is True:
             num_nodes_to_delete = self.ctx["csv"].row_count
             if self.ctx["config"]["delete_media_with_nodes"] is True:
@@ -33,7 +33,7 @@ class DeleteTask(Task):
                 self.ctx["log"].info('Response to confirmation to delete was not "y", exiting.', log_only=True)
                 raise SystemExit('You didn\'t respond "y", exiting.')
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         """The per-row work; each task overrides this."""
         if not value_is_numeric(row["node_id"]):
             row["node_id"] = get_nid_from_url_alias(self.ctx, row["node_id"])

@@ -1,9 +1,7 @@
 import csv
-from datetime import datetime
 import json
 import os
 import string
-import sys
 
 from ruamel import yaml
 from islandora_workbench.exceptions import WorkbenchException

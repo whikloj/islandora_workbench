@@ -11,12 +11,10 @@ class UpdateTermsTask(CreateTermsTask):
 
     name = "update_terms"
     required_fields = ("term_id",)
+    parent_id_field = "parent"
+    id_field = "term_id"
 
-    def __init__(self, ctx: dict):
-        super().__init__(ctx)
-        self.id_field = "term_id"
-
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         if not value_is_numeric(row["term_id"]):
             row["term_id"] = str(
                 find_term_in_vocab(self.ctx, self.ctx["config"]["vocab_id"], row["term_id"])
@@ -47,7 +45,7 @@ class UpdateTermsTask(CreateTermsTask):
         if "parent" in self.ctx["csv"].field_names and len(row["parent"].strip()) != 0:
             if not value_is_numeric(row["parent"]):
                 row["parent"] = find_term_in_vocab(
-                    self.ctx["config"], self.ctx["config"]["vocab_id"], row["parent"]
+                    self.ctx, self.ctx["config"]["vocab_id"], row["parent"]
                 )
             term["parent"] = [{"target_id": row["parent"]}]
 
@@ -63,7 +61,6 @@ class UpdateTermsTask(CreateTermsTask):
             term["status"] = [{"value": row["published"]}]
 
         # Add custom (non-required) fields.
-        required_fields = ["term_id"]
         reserved_fields = [
                 "parent",
                 "weight",
@@ -94,7 +91,7 @@ class UpdateTermsTask(CreateTermsTask):
                 self.field_configs["entity_field_definitions"][custom_field]["field_type"]
             )
             term = field.update(
-                self.ctx["config"],
+                self.ctx,
                 self.field_configs["entity_field_definitions"],
                 term,
                 row,

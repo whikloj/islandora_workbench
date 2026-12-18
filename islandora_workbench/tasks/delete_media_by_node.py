@@ -8,7 +8,7 @@ class DeleteMediaByNodeTask(DeleteMediaTask):
     name = "delete_media_by_node"
     required_fields = ("node_id",)
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         """Because delete_media_by_node has the node_id, we resolve the media_ids here."""
         node_id = row.get("node_id")
         if not node_id:
@@ -27,10 +27,11 @@ class DeleteMediaByNodeTask(DeleteMediaTask):
         elif len(media_ids) == 1:
             # Set the media_id and pass to the update_media task to perform the update.
             row["media_id"] = media_ids[0]
-            return super().process_row(row, row_number)
+            return super().row_process(row, row_number)
         elif len(media_ids) == 0:
             self.ctx["log"].warning(f'Row {row_number}: No matching media on node {row["node_id"]} found.')
         else:
+            # todo: We could expand functionality here to allow for deleting multiple media items per node, but for now we just log an error and skip the row.
             self.ctx["log"].info(
                 f'Multiple matching media on node {row["node_id"]} found, with media IDs {", ".join([str(x) for x in media_ids]).strip()}. Workbench can only update one media per node at a time.'
             )

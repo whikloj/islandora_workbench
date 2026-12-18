@@ -6,6 +6,15 @@ from typing import Union, Optional
 
 from requests.models import parse_url
 
+from islandora_workbench.utils import value_is_numeric
+
+
+def needs_persistent_map(config) -> bool:
+    if config["csv_id_to_node_id_map_path"] is False:
+        return False
+    return (config["query_csv_id_to_node_id_map_for_parents"] is True
+            or bool(config["secondary_tasks"])               # primary
+            or value_is_numeric(config["recovery_mode_starting_from_node_id"]))  # recovery mode
 
 class NodeIdMap:
 
@@ -15,7 +24,7 @@ class NodeIdMap:
 
     def __init__(self, ctx: dict):
         self.ctx = ctx
-        if self.ctx["config"]["query_csv_id_to_node_id_map_for_parents"]:
+        if needs_persistent_map(self.ctx["config"]):
             try:
                 str_path = self.ctx["config"]["csv_id_to_node_id_map_path"]
                 if os.path.exists(str_path) and os.path.isfile(str_path):

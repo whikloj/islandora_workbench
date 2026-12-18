@@ -121,7 +121,7 @@ def parse_field_definition(
     return field_definitions
 
 
-@cached(cache=LFUCache(maxsize=128), key=lambda ctx, entity_type, bundle_type, node_max_length=None: hashkey(entity_type, bundle_type))
+@cached(cache=LFUCache(maxsize=128), key=lambda ctx, entity_type, bundle_type, node_max_length=None: hashkey(entity_type, bundle_type, ctx["config"].get("max_node_title_length", 255)))
 def get_field_definitions(
     ctx: dict, entity_type: str, bundle_type: str, node_max_length: Optional[int] = None
 ) -> dict:
@@ -146,7 +146,7 @@ def get_field_definitions(
         field config data. Config data varies slightly by entity type.
     """
     if entity_type == "node":
-        max_length = node_max_length
+        max_length = ctx["config"].get("max_node_title_length", 255)
         label = "Title"
         field_key = "title"
 

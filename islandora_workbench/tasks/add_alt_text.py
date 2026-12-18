@@ -21,7 +21,7 @@ class AddAltTextTask(Task):
         # Only default checks and checks for required config and fields for add_alt_text task.
         pass
 
-    def check_row(self, row: Union[str, dict], row_number: int):
+    def row_checks(self, row: Union[str, dict], row_number: int):
         node_id = row["node_id"]
         # Only default checks for column count and required fields for add_alt_text task.
         parent_node_exists = ping_node(
@@ -40,11 +40,11 @@ class AddAltTextTask(Task):
             self.ctx["log"].warning(message)
             return
 
-    def prepare_run(self):
+    def general_process(self):
         # No preparation needed.
         pass
 
-    def process_row(self, row: Union[str, dict], row_number: int):
+    def row_process(self, row: Union[str, dict], row_number: int):
         """The per-row work; each task overrides this."""
         node_id = row["node_id"]
         image_alt_text = row["image_alt_text"]

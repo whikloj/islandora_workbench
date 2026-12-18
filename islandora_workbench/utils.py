@@ -13,7 +13,7 @@ import subprocess
 import sys
 import urllib.parse
 import zipfile
-from typing import Union
+from typing import Union, Optional, Any
 
 import requests
 import requests_cache
@@ -754,15 +754,15 @@ def unzip_archive(config: dict, archive_file_path: Union[str, bool]) -> None:
         sys.exit("Error: " + message)
 
 
-def check_file_exists(config: dict, filename: str) -> bool:
+def check_file_exists(ctx: dict, filename: str) -> bool:
     """Confirms file exists and is a file (not a directory).
     For remote/downloaded files, checks for a 200 response from a HEAD request.
 
     Does not check whether filename value is blank.
     Parameters
         ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
+        ctx : dict
+            The context dictionary containing the configuration and other relevant information.
         filename: string
             The filename or path.
         Returns
@@ -773,15 +773,15 @@ def check_file_exists(config: dict, filename: str) -> bool:
     # It's a remote file.
     if filename.startswith("http"):
         try:
-            headers = {"User-Agent": config["user_agent"]}
+            headers = {"User-Agent": ctx["config"]["user_agent"]}
             cookies = {
-                config["remote_file_cookie_name"]: config["remote_file_cookie_value"]
+                ctx["config"]["remote_file_cookie_name"]: ctx["config"]["remote_file_cookie_value"]
             }
 
             head_response = requests.head(
                 filename,
                 allow_redirects=True,
-                verify=config["secure_ssl_only"],
+                verify=ctx["config"]["secure_ssl_only"],
                 headers=headers,
                 cookies=cookies,
             )
@@ -798,8 +798,8 @@ def check_file_exists(config: dict, filename: str) -> bool:
                 if isinstance(error, requests.exceptions.Timeout)
                 else "cannot connect to " + filename + ". Details in next log entry."
             )
-            logging.error(message)
-            logging.error(error)
+            ctx["log"].error(message, log_only=True)
+            ctx["log"].error(error, log_only=True)
             return False
 
     # It's a local file.
@@ -808,7 +808,7 @@ def check_file_exists(config: dict, filename: str) -> bool:
         if os.path.isabs(filename):
             file_path = filename
         else:
-            file_path = os.path.join(config["input_dir"], filename)
+            file_path = os.path.join(ctx["config"]["input_dir"], filename)
 
         if os.path.isfile(file_path):
             return True
@@ -1010,21 +1010,14 @@ def get_additional_files_config(config: dict) -> dict:
     return additional_files_entries
 
 
-def get_field_vocabularies(
-    config: dict, field_definitions: dict, field_name: str
-) -> Union[list, bool]:
+def get_field_vocabularies(field_definitions: dict, field_name: str) -> Union[list, bool]:
     """Gets IDs of vocabularies linked from the current field (could be more than one).
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
     :param field_definitions: dict - The field definitions.
     :param field_name: string - The field machine name.
     :return: list|bool - The list of vocabulary IDs, or False if there are none.
     """
-    if "vocabularies" in field_definitions[field_name]:
-        vocabularies = field_definitions[field_name]["vocabularies"]
-        return vocabularies
-    else:
-        return False
+    return field_definitions[field_name].get("vocabularies", False)
 
 
 def get_page_title_from_template(config: dict, parent_title: str, weight: str) -> str:
@@ -1047,3 +1040,28 @@ def get_page_title_from_template(config: dict, parent_title: str, weight: str) -
         page_title_template.substitute({"parent_title": parent_title, "weight": weight})
     )
     return page_title
+
+def workbench_command(config: dict, config_file: str, *extras):
+    """Returns a command string that can be used to run the workbench with the given config file and any extra arguments.
+    :param config: dict - The configuration settings defined by workbench_config.get_config().
+    :param config_file: string - The path to the configuration file.
+    :param extras: tuple - Any extra arguments to pass to the workbench command.
+    :return: list - A list of command arguments that can be used to run the workbench.
+    """
+    return [config.get("path_to_python", sys.executable), "-m", "islandora_workbench", "--config", config_file] + list(extras)
+
+def convert_list_of_single_key_dicts_to_dict(list_of_dicts: list) -> dict:
+    """Converts a list of single-key dictionaries to a single dictionary.
+    :param list_of_dicts: list - The list of single-key dictionaries to convert.
+    :return: dict - A single dictionary containing all the key-value pairs from the input list.
+    """
+    result_dict = {}
+    for d in list_of_dicts:
+        if len(d) == 1:
+            key, value = next(iter(d.items()))
+            if key in result_dict:
+                raise ValueError(f"Duplicate key '{key}' found in the list of dictionaries.")
+            result_dict[key] = value
+        else:
+            raise ValueError("Each dictionary in the list must have exactly one key-value pair.")
+    return result_dict

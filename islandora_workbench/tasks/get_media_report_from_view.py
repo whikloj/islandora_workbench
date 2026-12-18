@@ -15,10 +15,10 @@ class GetMediaReportFromViewTask(GetDataFromViewTask):
     required_config_keys = ("task", "host", "username", "password", "view_path")
     required_fields = ()
 
-    def prepare_run(self):
+    def general_process(self):
         view_parameters = ("&".join(self.ctx["config"]["view_parameters"]) if "view_parameters" in self.config_keys else "")
         view_url = f'{self.ctx["config"]["host"]}/{self.ctx["config"]["view_path"].lstrip("/")}?page=0&{view_parameters}'
-        view_path_status_code = ping_view_endpoint(self.ctx["config"], view_url)
+        view_path_status_code = ping_view_endpoint(self.ctx, view_url)
         if view_path_status_code != 200:
             message = f"Cannot access View at {view_url}."
             self.ctx["log"].error(message, log_message=message + " HTTP status code is " + str(view_path_status_code) + ".")
@@ -60,7 +60,7 @@ class GetMediaReportFromViewTask(GetDataFromViewTask):
     def _prepare_row_from_view(self, page_number: int , view_parameters: str, seen: list) -> Generator[dict]:
         url = f'{self.ctx["config"]["host"]}/{self.ctx["config"]["view_path"].lstrip("/")}?page={page_number}&{view_parameters}'
         # Seed the first page of node IDs.
-        response = issue_request(self.ctx["config"], "GET", url)
+        response = issue_request(self.ctx, "GET", url)
         if response.status_code != 200:
             message = f"Request to View at {url} returned a non-200 status ({response.status_code})."
             self.ctx["log"].error(message)

@@ -1,12 +1,10 @@
 import copy
 import json
-import logging
+
 import re
 import sys
-import time
 import urllib.parse
 from typing import Union, Optional, Literal
-from urllib.parse import urlparse
 
 import requests
 from cachetools import cached, LFUCache
@@ -37,7 +35,7 @@ def ping_islandora(ctx: dict, print_message: bool = True) -> bool:
     # First, test a known request that requires Administrator-level permissions.
     url = ctx["config"]["host"] + "/islandora_workbench_integration/version"
     try:
-        host_response = issue_request(ctx["config"], "GET", url)
+        host_response = issue_request(ctx, "GET", url)
     except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
         message = (
             "Workbench " + "timed out trying to reach "
@@ -76,13 +74,13 @@ def ping_islandora(ctx: dict, print_message: bool = True) -> bool:
         ctx["log"].info(message)
 
 
-def verify_node_exists_by_key(config: dict, csv_row: dict) -> Union[str, bool]:
+def verify_node_exists_by_key(ctx: dict, csv_row: dict) -> Union[str, bool]:
     """Query a View using a value from CSV (the "key") to see if the node exists.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration and other relevant data.
     csv_row :
         A copy of the CSV row that represents the node we are interested in.
 
@@ -92,36 +90,39 @@ def verify_node_exists_by_key(config: dict, csv_row: dict) -> Union[str, bool]:
         The node ID if the node exists, False if the node doesn't exist, there are more than 1 node exists,
         or if there was a non-200 HTTP response.
     """
-    endpoint_mapping = config["node_exists_verification_view_endpoint"]
+    endpoint_mapping = ctx["config"]["node_exists_verification_view_endpoint"]
     if len(csv_row[endpoint_mapping[0]]) == 0:
-        row_id = csv_row[config["id_field"]]
-        logging.warning(
-            f'Can\'t verify node exists for item in row "{row_id}" since it has no value in its "{endpoint_mapping[0]}" CSV column.'
+        row_id = csv_row[ctx["config"]["id_field"]]
+        ctx["log"].warning(
+            f'Can\'t verify node exists for item in row "{row_id}" since it has no value in its "{endpoint_mapping[0]}" CSV column.',
+            log_only=True
         )
         return False
 
     csv_value = copy.copy(csv_row[endpoint_mapping[0]])
-    if config["subdelimiter"] in csv_value:
-        csv_value_for_url = csv_value.replace(config["subdelimiter"], "%20")
+    if ctx["config"]["subdelimiter"] in csv_value:
+        csv_value_for_url = csv_value.replace(ctx["config"]["subdelimiter"], "%20")
     else:
         csv_value_for_url = csv_value
 
-    view_url = f'{config["host"]}/{endpoint_mapping[1].lstrip("/")}?{endpoint_mapping[0]}={csv_value_for_url}'
+    view_url = f'{ctx["config"]["host"]}/{endpoint_mapping[1].lstrip("/")}?{endpoint_mapping[0]}={csv_value_for_url}'
     headers = {"Content-Type": "application/json"}
-    response = issue_request(config, "GET", view_url, headers)
+    response = issue_request(ctx, "GET", view_url, headers)
     if response.status_code == 200:
         body = response.json()
         if len(body) == 1:
             return body[0]["nid"]
         elif len(body) > 1:
-            logging.warning(
-                f'Query to View "{view_url}" found more than one node ({body}). CSV "{endpoint_mapping[0]}" value was {csv_row[endpoint_mapping[0]]}. Workbench skipped this CSV row.'
+            ctx["log"].warning(
+                f'Query to View "{view_url}" found more than one node ({body}). CSV "{endpoint_mapping[0]}" value was {csv_row[endpoint_mapping[0]]}. Workbench skipped this CSV row.',
+                log_only=True
             )
         else:
             return False
     else:
-        logging.warning(
-            f"Query to View {view_url} encountered a problem: HTTP status code was {response.status_code}"
+        ctx["log"].warning(
+            f"Query to View {view_url} encountered a problem: HTTP status code was {response.status_code}",
+            log_only=True
         )
         return False
 
@@ -161,8 +162,8 @@ def get_entity_fields(ctx: dict, entity_type: str, bundle_type: str) -> dict:
             message = f"Workbench cannot determine if content type '{ctx['config']['content_type']}' exists on {ctx['config']['host']}."
         else:
             message = f"Content type '{ctx['config']['content_type']}' does not exist on {ctx['config']['host']}."
-        logging.error(message)
-        sys.exit("Error: " + message)
+        ctx["log"].error(message, log_only=True)
+        raise WorkbenchException(message)
     bundle_type_response = issue_request(ctx, "GET", fields_endpoint)
     # If a vocabulary has no custom fields (like the default "Tags" vocab), this query will
     # return a 404 response. So, we need to use an alternative way to check if the vocabulary
@@ -200,14 +201,11 @@ def get_entity_fields(ctx: dict, entity_type: str, bundle_type: str) -> dict:
             message_detail = f" Check that the vocabulary name identified in your vocab_id config setting is spelled correctly."
         elif ctx["config"]["task"] == "create" or ctx["config"]["task"] == "create_from_files":
             message_detail = f" Check that the content type named in your content_type config setting is spelled correctly."
-        logging.error(
-            message
-            + message_detail
-            + " HTTP response code was "
-            + str(bundle_type_response.status_code)
-            + "."
+        ctx["log"].error(
+            f"{message} See the log for more information.",
+            log_message=f"{message}{message_detail} HTTP response code was {bundle_type_response.status_code}."
         )
-        sys.exit("Error: " + message + " See the log for more information.")
+        raise WorkbenchException(message + " See the log for more information.")
 
     return fields
 
@@ -248,7 +246,7 @@ def get_entity_field_config(
         return field_config_response.text
     else:
         message = "Workbench cannot retrieve field definitions from Drupal. Please confirm that the Field, Field Storage, and Entity Form Display REST resources are enabled."
-        ctx["log"].error(message)
+        ctx["log"].error(message, log_only=True)
         raise WorkbenchException(message)
 
 
@@ -282,18 +280,18 @@ def get_entity_field_storage(ctx: dict, fieldname: str, entity_type: str) -> str
         return field_storage_response.text
     else:
         message = "Workbench cannot retrieve field definitions from Drupal. Please confirm that the Field, Field Storage, and Entity Form Display REST resources are enabled."
-        ctx["log"].error(message)
+        ctx["log"].error(message, log_only=True)
         raise WorkbenchException(message)
 
 @cached(
     cache=LFUCache(maxsize=20),
     key=lambda config, entity_type, bundle: f"{entity_type}:{bundle}",
 )
-def is_revisions_enabled(config: dict, entity_type: str, bundle: str):
+def is_revisions_enabled(ctx: dict, entity_type: str, bundle: str):
     """Return True if the entity/bundle type has revisions enabled, False otherwise.
 
     Parameters:
-        :param config: dict - The global configuration object.
+        :param ctx: dict - The context dictionary containing the configuration and other relevant information.
         :param entity_type: str - The entity type (e.g., 'node', 'media').
         :param bundle: str - The entity's type (e.g., 'islandora_object', 'image').
 
@@ -301,32 +299,33 @@ def is_revisions_enabled(config: dict, entity_type: str, bundle: str):
         True if the type has revisions enabled, False otherwise.
     """
     if entity_type not in ["node", "media"]:
-        logging.error(
-            f"Invalid entity type {entity_type} passed to is_revisions_enabled function."
+        ctx["log"].error(
+            f"Invalid entity type {entity_type} passed to is_revisions_enabled function.",
+            log_only=True
         )
         return False
     entity_type_str = "node_type" if entity_type == "node" else "media_type"
     media_type_endpoint = (
-        f"{config['host']}/entity/{entity_type_str}/{bundle}?_format=json"
+        f"{ctx['config']['host']}/entity/{entity_type_str}/{bundle}?_format=json"
     )
-    response = issue_request(config, "GET", media_type_endpoint)
+    response = issue_request(ctx, "GET", media_type_endpoint)
     try:
         if response.status_code == 200:
             return response.json()["new_revision"]
         else:
             return False
     except requests.JSONDecodeError as e:
-        logging.error(f"Error decoding JSON response from {media_type_endpoint}: {e}")
+        ctx["log"].error(f"Error decoding JSON response from {media_type_endpoint}: {e}", log_only=True)
         return False
 
 
-def ping_url_alias(config: dict, url_alias: str) -> int:
+def ping_url_alias(ctx: dict, url_alias: str) -> int:
     """Ping the URL alias to see if it exists. Return the status code.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration and other relevant information.
     url_alias : str
         The string with the URL alias being pinged.
     Returns
@@ -334,18 +333,18 @@ def ping_url_alias(config: dict, url_alias: str) -> int:
     int
         HTTP status code.
     """
-    url = config["host"] + url_alias + "?_format=json"
-    response = issue_request(config, "GET", url)
+    url = ctx["config"]["host"] + url_alias + "?_format=json"
+    response = issue_request(ctx, "GET", url)
     return response.status_code
 
 
-def ping_view_endpoint(config: dict, view_url: str) -> int:
+def ping_view_endpoint(ctx: dict, view_url: str) -> int:
     """Verifies that the View REST endpoint is accessible.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration and other relevant information.
     view_url
         The View's REST export path.
     Returns
@@ -358,14 +357,14 @@ def ping_view_endpoint(config: dict, view_url: str) -> int:
     failure mode surfaces later (e.g. a different status code from a different Drupal
     configuration), this condition may need broadening to catch it too.
     """
-    status_code = issue_request(config, "HEAD", view_url).status_code
+    status_code = issue_request(ctx, "HEAD", view_url).status_code
     if status_code == 401:
-        status_code = issue_request(config, "GET", view_url).status_code
+        status_code = issue_request(ctx, "GET", view_url).status_code
     return status_code
 
 
 def ping_entity_reference_view_endpoint(
-    config: dict, fieldname: str, handler_settings: dict
+    ctx: dict, fieldname: str, handler_settings: dict
 ) -> bool:
     """Verifies that the REST endpoint of the View is accessible. The path to this endpoint
     is defined in the configuration file's 'entity_reference_view_endpoints' option.
@@ -377,8 +376,8 @@ def ping_entity_reference_view_endpoint(
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration and other relevant information.
     fieldname : string
         The name of the Drupal field.
     handler_settings : dict (NOT USED)
@@ -389,31 +388,30 @@ def ping_entity_reference_view_endpoint(
     bool
         True if the REST endpoint is accessible, False if not.
     """
-    if "entity_reference_view_endpoints" not in config:
-        logging.warning(
-            "The 'entity_reference_view_endpoints' option in your configuration file does not contain any field-Views endpoint mappings."
+    if "entity_reference_view_endpoints" not in ctx["config"]:
+        ctx["log"].warning(
+            "The 'entity_reference_view_endpoints' option in your configuration file does not contain any field-Views endpoint mappings.",
+            log_only=True
         )
         return False
     else:
-        endpoint_mappings = config["entity_reference_view_endpoints"]
+        endpoint_mappings = ctx["config"]["entity_reference_view_endpoints"]
         if fieldname not in endpoint_mappings:
-            logging.warning(
-                'The field "'
-                + fieldname
-                + '" is not in your "entity_reference_view_endpoints" configuration option.'
+            ctx["log"].warning(
+                f'The field "{fieldname}" is not in your "entity_reference_view_endpoints" configuration option.',
+                log_only=True
             )
             return False
 
         # E.g., "http://localhost:8000/issue_452_test?name=xxx&_format=json"
-        url = config["host"] + endpoint_mappings[fieldname] + "?name=xxx&_format=json"
-        response = issue_request(config, "GET", url)
+        url = f'{ctx["config"]["host"]}{endpoint_mappings[fieldname]}?name=xxx&_format=json'
+        response = issue_request(ctx, "GET", url)
         if response.status_code == 200:
             return True
         else:
-            logging.warning(
-                "View REST export ping (GET) on %s returned a %s status code",
-                url,
-                response.status_code,
+            ctx["log"].warning(
+                f"View REST export ping (GET) on {url} returned a {response.status_code} status code",
+                log_only=True
             )
             return False
 
@@ -441,7 +439,7 @@ def ping_media_bundle(ctx: dict, bundle_name: str) -> int:
         if integration_supports_field_bundle(ctx)
         else config["host"] + "/entity/media_type/" + bundle_name + "?_format=json"
     )
-    response = issue_request(config, "GET", url)
+    response = issue_request(ctx, "GET", url)
     return response.status_code
 
 
@@ -496,7 +494,10 @@ def ping_media(
             )
         return False
 
-
+@cached(
+    cache=LFUCache(maxsize=20),
+    key=lambda ctx, term_id: hashkey(ctx["config"]["host"], term_id)
+)
 def get_term_name(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
     """Get the term's name and return it. If the term doesn't exist, return False.
     Parameters
@@ -515,7 +516,10 @@ def get_term_name(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
         )
         return False
 
-
+@cached(
+    cache=LFUCache(maxsize=20),
+    key=lambda ctx, term_id: hashkey(ctx["config"]["host"], term_id),
+)
 def get_term_uri(ctx: dict, term_id: Union[int, str]) -> Union[str, None, bool]:
     """Get the term's URI and return it. If the term or URI doesn't exist, return False.
     If the term has no URI, return None.
@@ -571,7 +575,7 @@ def get_term_vocab(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
 
 @cached(
     cache=LFUCache(maxsize=20),
-    key=lambda ctx, vocab_id, term_name_to_find: hashkey(ctx["config"]["host"], vocab_id, term_name_to_find, "check" in ctx["config"].keys() and ctx["config"]["check"] is True),
+    key=lambda ctx, vocab_id, term_name_to_find: hashkey(ctx["config"]["host"], vocab_id, term_name_to_find, ctx["config"].get("check", False)),
 )
 def find_term_in_vocab(
     ctx: dict, vocab_id: str, term_name_to_find: str
@@ -594,7 +598,7 @@ def find_term_in_vocab(
         The term ID, existing or newly created. Returns False if term name
         is not found (or config['validate_terms_exist'] is False).
     """
-    if "check" in ctx["config"].keys() and ctx["config"]["check"] is True:
+    if ctx["config"].get("check", False) is True:
         # todo: move this check outside to the calling function.
         if ctx["config"]["validate_terms_exist"] is False:
             return False
@@ -754,15 +758,15 @@ def send_to_term_endpoint(ctx: dict, term: dict):
 
 
 # todo: no current use of this function.
-def get_term_uuid(config: dict, term_id: Union[int, str]) -> str:
+def get_term_uuid(ctx: dict, term_id: Union[int, str]) -> str:
     """Given a term ID, get the term's UUID.
     Parameters
-    :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+    :param ctx: dict - The context dictionary containing the configuration and other relevant information.
     :param term_id: int|string - The term ID.
     :return: str - The term UUID.
     """
-    term_url = config["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json"
-    response = issue_request(config, "GET", term_url)
+    term_url = ctx["config"]["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json"
+    response = issue_request(ctx, "GET", term_url)
     term = response.json()
     uuid = term["uuid"][0]["value"]
 
@@ -825,7 +829,7 @@ def get_mid_from_media_url_alias(ctx: dict, url_alias: str) -> Union[int, bool]:
     if response.status_code != 200:
         return False
     else:
-        media = json.loads(response.text)
+        media = response.json()
         return media["mid"][0]["value"]
 
 
@@ -854,7 +858,7 @@ def get_tid_from_term_url_alias(ctx: dict, url_alias: str) -> Union[int, bool]:
     if response.status_code != 200:
         return False
     else:
-        term = json.loads(response.text)
+        term = response.json()
         return term["tid"][0]["value"]
 
 def ping_uid(ctx: dict, uid: Union[int, str]) -> bool:
@@ -928,7 +932,7 @@ def patch_image_alt_text(
 
     get_media_headers = {"Content-Type": "application/json"}
     get_media_response = issue_request(
-        ctx["config"], "GET", media_endpoint, get_media_headers
+        ctx, "GET", media_endpoint, get_media_headers
     )
     if get_media_response.status_code == 200:
         get_media_response_body = json.loads(get_media_response.text)
@@ -957,7 +961,7 @@ def patch_image_alt_text(
 
     patch_media_headers = {"Content-Type": "application/json"}
     patch_media_response = issue_request(
-        ctx["config"], "PATCH", media_endpoint, patch_media_headers, media_json
+        ctx, "PATCH", media_endpoint, patch_media_headers, media_json
     )
 
     if patch_media_response.status_code != 200:
@@ -1019,7 +1023,7 @@ def service_file_present(ctx: dict, input_str: str) -> bool:
         if candidate == service_uri:
             return True
         if candidate.isnumeric():
-            if get_term_uri(config, candidate) == service_uri:
+            if get_term_uri(ctx, candidate) == service_uri:
                 return True
         name_data = get_all_representations_of_term(
             ctx, vocab_id="islandora_media_use", name=candidate

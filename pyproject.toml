@@ -3,7 +3,7 @@ requires = ["setuptools>=82.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["workbench", "workbench_*.py", "WorkbenchConfig.py"]
+include = ["islandora_workbench*"]
 exclude = ["assets*", "input_data*"]
 
 [project]
@@ -36,6 +36,9 @@ readme = "README.md"
 [project.urls]
 Homepage = "https://github.com/mjordan/islandora_workbench"
 Documentation = "https://mjordan.github.io/islandora_workbench_docs/"
+
+[project.scripts]
+workbench = "islandora_workbench.cli:main"
 
 [tool.black]
 line-length = 88

@@ -16,7 +16,7 @@ from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.external_scripts import execute_entity_post_task_script
 from progress_bar import InitBar
 
-from islandora_workbench.utils import value_is_numeric
+from islandora_workbench.utils import value_is_numeric, convert_list_of_single_key_dicts_to_dict
 
 
 class WorkbenchExportBase:
@@ -24,7 +24,7 @@ class WorkbenchExportBase:
         self.context = ctx
         self.config = ctx["config"]
         self.log = ctx["log"]
-        self.field_definitions = get_field_definitions(ctx["config"], "node", ctx["config"]["content_type"], ctx["config"]["max_node_title_length"])
+        self.field_definitions = get_field_definitions(ctx, "node", ctx["config"]["content_type"])
         self.required_fields = [
             "created",
             "changed",
@@ -35,13 +35,26 @@ class WorkbenchExportBase:
             "node_id",
         ]
         self.seen_nids = set()
-        self.pbar = InitBar() if self.config.get("progress_bar") else None
+        self.pbar = ctx.get("progress_bar", InitBar()) if self.config.get("progress_bar") else None
 
     @staticmethod
     def deduplicate_list(input_list: list) -> list:
         """Remove duplicates while preserving order."""
-        seen = set(input_list)
-        return [x for x in seen]
+        return list(set(input_list))
+
+    def _setup_csv_output_path(self, dirname: str, filename: str) -> str:
+        """Set up CSV output path for CSV export."""
+        if self.config["export_csv_file_path"]:
+            csv_path = self.config["export_csv_file_path"]
+        else:
+            csv_path = os.path.join(
+                dirname,
+                filename,
+            )
+
+        if os.path.exists(csv_path):
+            os.remove(csv_path)
+        return csv_path
 
     def initialize_csv_writer(self, csv_file, field_names, export_mode=False):
         """Initialize CSV writer with optional metadata rows for export mode."""
@@ -103,14 +116,14 @@ class WorkbenchExportBase:
         """Handle file processing (download or URL) based on config."""
         if self.config.get("export_file_url_instead_of_download", False):
             result = get_media_file_url(
-                self.config,
+                self.context,
                 node_id,
                 media_use_term_id=media_use_term_id,
                 media_list=media_list,
             )
         else:
             result = download_file_from_drupal(
-                self.config,
+                self.context,
                 node_id,
                 media_use_term_id=media_use_term_id,
                 media_list=media_list,
@@ -121,6 +134,7 @@ class WorkbenchExportBase:
         self, message, row_count=None, total_rows=None, level=logging.INFO
     ):
         """Standardized progress logging with optional progress bar and log levels.
+        @todo: NOT USED: Consider using the context["log"] reporter instead.
 
         Args:
             message: The message to log
@@ -154,7 +168,7 @@ class WorkbenchExportBase:
         else:
             logging.info(message)  # default to info if unknown level
 
-    def row_log_suffix(self, row):
+    def row_log_suffix(self):
         and_files = ""
         if self.needs_file_column():
             if self.config.get("export_file_url_instead_of_download", False):
@@ -170,7 +184,7 @@ class WorkbenchExportBase:
             return node["nid"][0]["value"]
         except (KeyError, IndexError):
             message = "Skipping node with missing/invalid NID"
-            self.log.warning(message)
+            self.log.warning(message, log_only=True)
             return None
 
     def validate_content_type(self, node, nid):
@@ -195,7 +209,7 @@ class WorkbenchExportBase:
             return json.loads(response.text)
         except json.decoder.JSONDecodeError as e:
             message = f"Failed to decode JSON: {str(e)}"
-            self.log.warning(message)
+            self.log.warning("Failed to decode JSON", log_message=message)
             return []
 
     def needs_file_column(self):
@@ -204,13 +218,12 @@ class WorkbenchExportBase:
             "export_file_url_instead_of_download", False
         ) or self.config.get("export_file_directory")
 
-    def get_additional_files_config(self):
+    def get_additional_files_config(self) -> dict:
         """Get additional files configuration as OrderedDict."""
-        additional_files = {}
         if "additional_files" not in self.config:
-            additional_files = self.config["additional_files"]
+            return {}
 
-        return additional_files
+        return convert_list_of_single_key_dicts_to_dict(self.config["additional_files"])
 
     def execute_post_export_script(self, response, node_json):
         """Execute node-specific post-export scripts, if any are configured."""
@@ -250,17 +263,10 @@ class CSVExporter(WorkbenchExportBase):
 
     def setup_csv_output_path(self):
         """Set up CSV output path for CSV export."""
-        if self.config["export_csv_file_path"]:
-            csv_path = self.config["export_csv_file_path"]
-        else:
-            csv_path = os.path.join(
-                self.config["input_dir"],
-                self.config["input_csv"] + ".csv_file_with_field_values",
-            )
-
-        if os.path.exists(csv_path):
-            os.remove(csv_path)
-        return csv_path
+        return super()._setup_csv_output_path(
+            self.config["input_dir"],
+            self.config["input_csv"] + ".csv_file_with_field_values",
+        )
 
     def prepare_headers(self):
         """Generate deduplicated list of CSV column headers for export_csv."""
@@ -274,26 +280,22 @@ class CSVExporter(WorkbenchExportBase):
         for field_name in self.required_fields:
             field_names.insert(0, field_name)
 
-        deduped_field_names = self.deduplicate_list(field_names)
-
         # We always include 'node_id and 'REMOVE THIS COLUMN (KEEP THIS ROW)'.
-        if "node_id" not in deduped_field_names:
-            deduped_field_names.insert(0, "url_alias")
-            deduped_field_names.insert(0, "node_id")
-            deduped_field_names.insert(0, "REMOVE THIS COLUMN (KEEP THIS ROW)")
+        if "node_id" not in field_names:
+            field_names.insert(0, "url_alias")
+            field_names.insert(0, "node_id")
+            field_names.insert(0, "REMOVE THIS COLUMN (KEEP THIS ROW)")
 
         # Handle file columns
-        if self.needs_file_column() and "file" not in deduped_field_names:
-            deduped_field_names.append("file")
+        if self.needs_file_column():
+            field_names.append("file")
 
         # Add additional files columns
         additional_files_entries = self.get_additional_files_config()
-        if additional_files_entries:
-            for column in additional_files_entries.keys():
-                if column not in deduped_field_names:
-                    deduped_field_names.append(column)
+        for column in additional_files_entries.keys():
+            field_names.append(column)
 
-        return deduped_field_names
+        return self.deduplicate_list(field_names)
 
     def validate_and_get_node_id(self, csv_row):
         """Validate and get node ID from CSV row."""
@@ -345,12 +347,12 @@ class CSVExporter(WorkbenchExportBase):
             if field.startswith("field_") and field in node_json.keys():
                 try:
                     row[field] = serialize_field_json(
-                        self.config, self.field_definitions, field, node_json[field]
+                        self.context, self.field_definitions, field, node_json[field]
                     )
                 except Exception as e:
                     self.log.error(
                         f"Error serializing {field} for node {nid}: {str(e)}",
-                        log_only=self.config.get("progress_bar", False),
+                        log_only=self.context["config"].get("progress_bar", False),
                     )
                     row[field] = "SERIALIZATION_ERROR"
 
@@ -362,7 +364,7 @@ class CSVExporter(WorkbenchExportBase):
         if not row:
             return None
 
-        media_list = get_media_list(self.config, row["node_id"])
+        media_list = get_media_list(self.context, row["node_id"])
         additional_files_entries = self.get_additional_files_config()
 
         if self.needs_file_column():
@@ -407,12 +409,14 @@ class CSVExporter(WorkbenchExportBase):
                 continue
 
             writer.writerow(output_row)
-            suffix = self.row_log_suffix(row)
+            suffix = self.row_log_suffix()
 
             self.log.info(
                 f'Exporting data{suffix} for node {node_id} "{output_row["title"]}."',
             )
             row_count += 1
+            if self.pbar is not None:
+                self.pbar.updateAmount(row_count)
 
 
 class ViewExporter(WorkbenchExportBase):
@@ -422,18 +426,11 @@ class ViewExporter(WorkbenchExportBase):
 
     def setup_csv_output_path(self):
         """Set up CSV output path with timestamp for view exports."""
-        if self.config["export_csv_file_path"]:
-            return self.config["export_csv_file_path"]
-
         config_base = os.path.basename(self.config["config_file"]).split(".")[0]
-        csv_path = os.path.join(
+        return super()._setup_csv_output_path(
             self.config["input_dir"],
             f"{config_base}_view_export_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}.csv",
         )
-
-        if os.path.exists(csv_path):
-            os.remove(csv_path)
-        return csv_path
 
     def initialize_view_config(self):
         """Initialize configuration for View export."""
@@ -450,7 +447,7 @@ class ViewExporter(WorkbenchExportBase):
 
     def verify_view_accessibility(self):
         """Verify that the View endpoint is accessible."""
-        status_code = ping_view_endpoint(self.config, self.view_config["initial_url"])
+        status_code = ping_view_endpoint(self.context, self.view_config["initial_url"])
         if status_code != 200:
             message = f"Cannot access View at {self.view_config['initial_url']} (HTTP {status_code})."
             self.log.error(message)
@@ -512,7 +509,7 @@ class ViewExporter(WorkbenchExportBase):
             if field.startswith("field_") and field in node_json:
                 try:
                     row[field] = serialize_field_json(
-                        self.config, self.field_definitions, field, node_json[field]
+                        self.context, self.field_definitions, field, node_json[field]
                     )
                 except Exception as e:
                     self.log.error(
@@ -528,7 +525,7 @@ class ViewExporter(WorkbenchExportBase):
         if not row:
             return None
 
-        media_list = get_media_list(self.config, row["node_id"])
+        media_list = get_media_list(self.context, row["node_id"])
         additional_files_entries = self.get_additional_files_config()
 
         if self.needs_file_column():
@@ -574,7 +571,7 @@ class ViewExporter(WorkbenchExportBase):
 
         while True:
             current_url = f"{self.view_config['base_url']}?page={page}&{self.view_config['parameters']}"
-            response = issue_request(self.config, "GET", current_url)
+            response = issue_request(self.context, "GET", current_url)
 
             if response.status_code != 200:
                 self.log.warning(
@@ -595,18 +592,23 @@ class ViewExporter(WorkbenchExportBase):
             page_nids = collections.Counter(self.page_node_ids(nodes))
             if page_nids == previous_page_nids:
                 self.log.warning(
-                    f"Stopped reading the View at page {page} because it returned the same " + f"{len(nodes)} node(s) as the page before it. The View display probably " + "has no pager, so it ignores ?page and only its first page of results " + "was exported.",
+                    f"Stopped reading the View at page {page} because it returned the same " \
+                    + f"{len(nodes)} node(s) as the page before it. The View display probably " \
+                    + "has no pager, so it ignores ?page and only its first page of results " \
+                    + "was exported.",
+                    log_only=True
                 )
                 break
             previous_page_nids = page_nids
 
+            seen_nids = set()
             for node in nodes:
 
                 nid = self.extract_node_id(node)
-                if not nid or nid in self.seen_nids:
+                if not nid or nid in seen_nids:
                     continue
 
-                self.seen_nids.add(nid)
+                seen_nids.add(nid)
                 if not self.validate_content_type(node, nid):
                     continue
 
@@ -614,7 +616,7 @@ class ViewExporter(WorkbenchExportBase):
                 if row:
                     writer.writerow(row)
 
-                    suffix = self.row_log_suffix(row)
+                    suffix = self.row_log_suffix()
                     self.log.info(f"Exported node{suffix} {nid}: {row['title']}")
                     self.execute_post_export_script(response, json.dumps(node))
 

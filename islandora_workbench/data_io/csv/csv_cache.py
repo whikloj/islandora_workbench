@@ -6,7 +6,7 @@ import logging
 import os
 import sys
 import tempfile
-from typing import Union
+from typing import Union, Optional
 
 import openpyxl
 import requests
@@ -29,16 +29,16 @@ def read_meta(meta_path: str) -> Union[dict, None]:
             return None
     return None
 
-
-def get_csv_cache_path(config: dict) -> str:
+def get_csv_cache_path(config: dict, source_file_path: str) -> str:
     """
     Get the path of the preprocessed CSV file.
 
     :param config: dict - The configuration settings defined by workbench_config.get_config().
+    :param source_file_path: str - The path to the source file.
     :return: str - The path to the preprocessed file.
     """
     temp_dir = config.get("temp_dir", tempfile.gettempdir())
-    return os.path.join(temp_dir, os.path.basename(get_source_file_path(config))) + ".preprocessed"
+    return os.path.join(temp_dir, os.path.basename(source_file_path)) + ".preprocessed"
 
 def get_config_hash_path(config: dict) -> str:
     """
@@ -47,20 +47,20 @@ def get_config_hash_path(config: dict) -> str:
     :param config: dict - The configuration settings defined by workbench_config.get_config().
     :return: str - The path to the hash file.
     """
-    return get_csv_cache_path(config) + ".hash"
+    source_file = get_source_file_path(config)
+    return get_csv_cache_path(config, source_file) + ".hash"
 
 
-def get_source_file_path(config: dict, csv_file_target: str = "node_fields") -> str:
+def get_source_file_path(config: dict, csv_file_target: str = "node_fields", file_path: Optional[str] = None) -> str:
     """Resolve the actual source file path for the CSV file.
 
     :param config: dict - The configuration settings defined by workbench_config.get_config().
     :param csv_file_target: str - The target for the CSV file.
+    :param file_path: str - The path to the file, if it's not the default input CSV.
     :return: str - The resolved source file path.
     :raise FileNotFoundError: If the source file path cannot be resolved.
     """
-    local_file_path = get_csv_cache_path(config)
-    if csv_file_target == "node_fields":
-        local_file_path = config["input_csv"]
+    local_file_path = config["input_csv"] if csv_file_target == "node_fields" else file_path
 
     if os.path.isabs(local_file_path) and os.path.exists(local_file_path) and os.path.isfile(local_file_path):
         return local_file_path
@@ -75,59 +75,20 @@ def get_source_file_path(config: dict, csv_file_target: str = "node_fields") -> 
         elif local_file_path.endswith(".xlsx"):
             get_csv_from_excel(config)
         return extracted_path
-    elif os.path.exists(os.path.join(config["input_dir"], local_file_path)) and os.path.isfile(
-            os.path.join(config["input_dir"], local_file_path)
-            ):
-        return os.path.join(config["input_dir"], local_file_path)
+    else:
+        temp_local = os.path.join(config["input_dir"], local_file_path)
+        if not os.path.isabs(temp_local):
+            temp_local = os.path.abspath(temp_local)
+        if not os.path.isabs(temp_local) or not os.path.exists(temp_local) or not os.path.isfile(temp_local):
+            temp_local = os.path.join(os.getcwd(), temp_local)
+        if os.path.exists(temp_local) and os.path.isfile(temp_local):
+            return temp_local
+
 
     raise FileNotFoundError("Unable to resolve source file path for CSV file: " + local_file_path)
 
-def is_cache_valid(config: dict) -> bool:
-    """
-    Check if cached preprocessed file is still valid.
-
-    NOTE: This function is not used in the current implementation, but it may be useful for future enhancements.
-
-    Cache is valid if:
-    1. Cache file exists
-    2. Cache file is newer than source file
-    3. Cache file is not empty
-    4. Cache file was made with the same settings as current config excluding the "check" key.
-
-    :param config: The path to the cache file.
-    :return: bool - True if cache is valid, False otherwise.
-    """
-    csv_cache_path = get_csv_cache_path(config)
-    csv_source_path = get_source_file_path(config)
-    if not os.path.exists(csv_cache_path) or not os.path.isfile(csv_cache_path):
-        return False
-
-    if not os.path.exists(csv_source_path) or not os.path.isfile(csv_source_path):
-        return False
-
-    # Check if cache is newer than source
-    cache_mtime = os.path.getmtime(csv_cache_path)
-    source_mtime = os.path.getmtime(csv_source_path)
-
-    if cache_mtime <= source_mtime:
-        return False
-
-    # Check if cache is not empty
-    if os.path.getsize(csv_cache_path) == 0:
-        return False
-
-    # Check that the cache was made with the same settings.
-    try:
-        with open(get_config_hash_path(config), "r") as hash_file:
-            if hash_file.read().strip() != fingerprint(config):
-                return False
-    except OSError:
-        return False
-
-    return True
-
-def write_meta_atomic(meta_path: str, meta: dict):
-    """Write the metadata to a sidecar file atomically.
+def write_meta_sidecar(meta_path: str, meta: dict):
+    """Write the metadata to a sidecar file.
 
     :param meta_path: str - The path to the sidecar file.
     :param meta: dict - The metadata to write.
@@ -141,9 +102,10 @@ def write_meta_atomic(meta_path: str, meta: dict):
 def get_extracted_csv_file_path(config: dict) -> str:
     """For secondary tasks were input is either a Google Sheet or an Excel file,
     get the path to the extracted CSV.
-    :param config The configuration settings defined by workbench_config.get_config().
+
+    :param config: The configuration settings defined by workbench_config.get_config().
     :return string: A file path with the current config file's unique ID appended to it.
-    :raise ValueError if the input_csv value is not a http(s) URL or an Excel file path.
+    :raise ValueError: if the input_csv value is not a http(s) URL or an Excel file path.
     """
     if config["input_csv"].startswith("http"):
         exported_csv_filename = config["google_sheets_csv_filename"]
@@ -270,27 +232,26 @@ def get_csv_from_google_sheet(config: dict) -> None:
     open(exported_csv_path, "wb+").write(response.content)
 
 
-def fingerprint(config: dict, csv_file_target: str = "node_fields") -> str:
+def fingerprint(config: dict, source_file_path: str) -> str:
     """Generate a hash based on:
         - Source file path
-        - The csv_file_target
         - The entire current configuration, sorted to avoid ordering issues
 
     It is stored next to the preprocessed CSV file with the same filename and ".sidecar.json" appended.
     (i.e. temp/some_file_name.csv.preprocessed will have temp/some_file_name.csv.preprocessed.sidecar.json).
 
     :param config: dict - The configuration settings defined by workbench_config.get_config().
-    :param csv_file_target: str - The target for the CSV file.
+    :param source_file_path: str - The path to the source CSV file.
     :return: str - The hash.
     """
+    # Configuration keys that does not affect the preprocessed CSV file should be ignored in the hash calculation.
     config_keys_to_ignore = ["check", "check_lock_file_path", "secondary_tasks", "contactsheet", "contact_sheet_output_dir"]
     config_copy = copy.deepcopy(config)
     # Remove keys that should not be included in the hash calculation
     for key in config_keys_to_ignore:
         config_copy.pop(key, None)
 
-    effective_config = {"file_path": get_source_file_path(config), "csv_file_target": csv_file_target,
-        **config_copy, }
+    effective_config = {"file_path": source_file_path, **config_copy, }
     config_json = json.dumps(
         effective_config, sort_keys=True, default=str, separators=(",", ":"), )
     config_hash = hashlib.sha256(config_json.encode()).hexdigest()

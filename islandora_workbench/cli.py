@@ -1,4 +1,7 @@
 import argparse
+import os
+import sys
+import traceback
 
 from islandora_workbench.startup import startup
 
@@ -50,18 +53,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--recovery_mode_starting_from_node_id",
         help="Overrides the 'recovery_mode_starting_from_node_id' configuration setting.", )
+    parser.add_argument("--debug", action="store_true", help="Show full tracebacks on error.")
 
     parser.add_argument("--version", action="version", version="Islandora Workbench 0.0.0")
     return parser
 
 
-def main():
+def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    debug = args.debug or bool(os.environ.get("WORKBENCH_DEBUG"))
 
     try:
         startup(args)
     except Exception as e:
-        print(f"Error occurred while initializing WorkbenchConfig: {e}")
-        return
+        if debug:
+            traceback.print_exc()
+        else:
+            print(f"Error: {e}", file=sys.stderr)
+        return 1
+    return 0
 

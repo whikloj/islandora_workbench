@@ -9,12 +9,12 @@ import requests_cache
 from islandora_workbench.checks.common import common_checks_before_task, common_checks_after_task
 from islandora_workbench.checks.csv_checks import check_row_field_count, ParentPrecedesChildCheck
 from islandora_workbench.data_io.csv.csv_reader import CsvReader
-from islandora_workbench.drupal.client import ping_islandora, ping_media_bundle, check_drupal_core_version
+from islandora_workbench.drupal.client import ping_media_bundle, check_drupal_core_version
 from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchException
 from islandora_workbench.external_scripts import execute_shutdown_script
 from islandora_workbench.utils import get_file_hash_from_local, check_for_required_config_keys, prompt_user, \
-    download_remote_archive_file, unzip_archive, get_remote_file_extension, \
-    get_registered_media_extensions
+    download_remote_archive_file, unzip_archive, get_remote_file_extension, get_registered_media_extensions, \
+    workbench_command
 from islandora_workbench.internal import create_temp_dir, check_integration_module_version
 from islandora_workbench.internal.field_list_generators import generate_geolocation_field_list, generate_link_field_list, \
     generate_authority_link_field_list, generate_edtf_field_list, generate_taxonomy_term_reference_field_list, \
@@ -102,6 +102,13 @@ class Task(ABC):
     def general_setup(self):
         """General setup for all tasks."""
         self.config_keys = [k for k in self.ctx["config"].keys() if k not in ["check", "check_lock_file_path", "secondary_tasks", "contactsheet", "contact_sheet_output_dir"]]
+        if self.is_use_csv:
+            try:
+                csv = CsvReader.open(self.ctx, self.parent_id_field)
+            except FileNotFoundError as e:
+                self.ctx["log"].error(str(e))
+                raise WorkbenchException(str(e))
+            self.ctx["csv"] = csv
 
     def generate_field_lists(self, csv_columns: list):
         """Generate the lists of the various types of fields that exist in the CSV."""
@@ -153,19 +160,11 @@ class Task(ABC):
 
     def check(self):
         """Perform checks."""
-        self.prepare()
-
         if self.is_use_csv:
-            try:
-                csv = CsvReader.open(self.ctx['config'])
-            except FileNotFoundError as e:
-                self.ctx["log"].error(str(e))
-                raise WorkbenchException(str(e))
-            self.ctx["csv"] = csv
             # Checking that all rows have the same number of columns as there are headers occurs when generating the CSV reader, so we can just log a message here.
             self.ctx["log"].info(f"OK, all {self.ctx['csv'].get_row_count()} rows in the CSV file have the same number of columns as there are headers ({len(self.ctx['csv'].field_names)}).")
 
-
+        self.prepare()
         common_checks_before_task(self.ctx, self.is_use_csv, self.check_log_message)
         self.general_checks()
         if self.is_use_csv:
@@ -176,14 +175,14 @@ class Task(ABC):
         for row in self.rows():
             row_counter += 1
             check_row_field_count(self.ctx, row, row_counter)
-            self.check_row(row, row_counter)
+            self.row_checks(row, row_counter)
             parent_id_checker.visit(row_counter, row)
         parent_id_checker.finish(self.ctx)
 
         common_checks_after_task(self.ctx)
-        self.finish_check()
+        self.finish_checks()
 
-    def finish_check(self):
+    def finish_checks(self):
         """Finish the task, run once per task; each task can override this. Runs for check, not run."""
         pass
 
@@ -191,7 +190,7 @@ class Task(ABC):
         """Prepare the task for execution."""
         try:
             check_for_required_config_keys(
-                self.config_keys, self.required_fields, throw_exception=True
+                self.config_keys, self.required_config_keys, throw_exception=True
             )
         except KeyError as e:
             self.ctx["log"].error(f"Missing required configuration key: {e}")
@@ -224,8 +223,7 @@ class Task(ABC):
                 self.ctx["config"]["temp_dir"]
             )
 
-        ping_islandora(self.ctx["config"], print_message=False)
-        check_integration_module_version(self.ctx["config"], log_success=False)
+        check_integration_module_version(self.ctx, log_success=False)
 
         if len(self.ctx["config"]["input_data_zip_archives"]) > 0 and self.ctx["config"]["nodes_only"] is not True:
             for input_data_zip_archive in self.ctx["config"]["input_data_zip_archives"]:
@@ -255,14 +253,17 @@ class Task(ABC):
 
         check_drupal_core_version(self.ctx)
 
-    def finish_run(self):
+    def finish_process(self):
         """Summary, post-run output. Only runs for run, not check."""
         if self.ctx["config"]["secondary_tasks"] is not None and len(self.ctx["config"]["secondary_tasks"]) > 0:
             for secondary_config_file in self.ctx["config"]["secondary_tasks"]:
                 self.ctx["log"].info("Executing secondary task using configuration file " + secondary_config_file + ".")
-                cmd = [self.ctx["config"]["path_to_python"], self.ctx["config"]["path_to_workbench_script"], "--config",
-                    secondary_config_file, ]
+                cmd = workbench_command(self.ctx["config"], secondary_config_file)
                 output = subprocess.run(cmd)
+                if output.returncode != 0:
+                    self.ctx["log"].error(
+                        f"Secondary task using configuration file {secondary_config_file} failed with exit code {str(output.returncode)}."
+                    )
 
         # Execute shutdown scripts, if any are configured.
         if "shutdown" in self.config_keys and len(self.ctx["config"]["shutdown"]) > 0:
@@ -289,19 +290,12 @@ class Task(ABC):
     def run(self):
         """shared lifecycle; also owns progress bar and log lines"""
         self.prepare()
-        self.prepare_run()
-        if self.is_use_csv:
-            try:
-                csv = CsvReader.open(self.ctx['config'])
-            except FileNotFoundError as e:
-                self.ctx["log"].error(str(e))
-                raise WorkbenchException(str(e))
-            self.ctx["csv"] = csv
+        self.general_process()
         row_count = 0
         for row in self.rows():
             row_count += 1
-            self.process_row(row, row_count)
-        self.finish_run()
+            self.row_process(row, row_count)
+        self.finish_process()
 
     def rows(self):
         """Generator for rows; defaults to using a CSV file."""
@@ -318,7 +312,7 @@ class Task(ABC):
         pass
 
     @abstractmethod
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         """Per-row checks; each task overrides this.
         :param row: The row to check, either a dictionary (if using CSV) or a string (if not using CSV).
         :param row_number: The row number (1-based) for logging purposes.
@@ -326,12 +320,12 @@ class Task(ABC):
         pass
 
     @abstractmethod
-    def prepare_run(self):
+    def general_process(self):
         """Prepare the run, run once per task; each task can override this."""
         pass
 
     @abstractmethod
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         """The per-row work; each task overrides this.
         :param row: The row to process, either a dictionary (if using CSV) or a string (if not using CSV).
         :param row_number: The row number (1-based) for logging purposes.

@@ -1,8 +1,8 @@
 import csv
-from typing import Union, Any
+from typing import Union, Any, Optional
 
 from islandora_workbench.data_io.csv.csv_cache import get_source_file_path, get_csv_cache_path, read_meta, \
-    write_meta_atomic, fingerprint
+    write_meta_sidecar, fingerprint
 from islandora_workbench.data_io.csv.csv_process import write_preprocessed_csv
 
 
@@ -21,12 +21,12 @@ class CsvReader:
         self._limit = max_cached_rows
 
     @classmethod
-    def open(cls, config):
+    def open(cls, ctx: dict, parent_field: Optional[str] = None) -> "CsvReader":
         """Open a CSV file and return a CsvReader instance, loading or creating a sidecar file as needed."""
-        source_path = get_source_file_path(config)
-        path, meta = load_or_create(config, source_path)
-        if "max_cached_rows" in config:
-            return cls(path, meta, max_cached_rows=config["max_cached_rows"])
+        source_path = get_source_file_path(ctx['config'])
+        path, meta = load_or_create(ctx, source_path, parent_field)
+        if "max_cached_rows" in ctx['config']:
+            return cls(path, meta, max_cached_rows=ctx['config']["max_cached_rows"])
         return cls(path, meta)
 
     @property
@@ -60,21 +60,23 @@ class CsvReader:
             yield from csv.DictReader(fh)
 
 
-def load_or_create(ctx: dict, source_file_path: str) -> tuple[str, dict]:
+
+def load_or_create(ctx: dict, source_file_path: str, parent_field: Optional[str] = None) -> tuple[str, dict]:
     """Load or create a preprocessed CSV and its sidecar file for the given source file.
 
     :param ctx: dict - The context dictionary.
     :param source_file_path: str - The path to the source file.
+    :param parent_field: str|None - The name of the parent field, if any, to use when preprocessing the CSV.
     :return: tuple[str, dict] - A tuple containing the path to the sidecar file and its contents.
     :raise FileNotFoundError: If the source file does not exist or is unreadable or the file specified in the "csv_rows_to_process" config setting cannot be found.
     """
-    cache_path = get_csv_cache_path(ctx['config'])
+    cache_path = get_csv_cache_path(ctx['config'], source_file_path)
     sidecar_file_path = cache_path + ".sidecar.json"
 
     meta = read_meta(sidecar_file_path)
     if meta and meta["fingerprint"] == fingerprint(ctx['config'], source_file_path):
         return cache_path, meta  # cache hit
 
-    meta = write_preprocessed_csv(ctx, source_file_path, cache_path)
-    write_meta_atomic(sidecar_file_path, meta)
+    meta = write_preprocessed_csv(ctx, source_file_path, cache_path, parent_field=parent_field)
+    write_meta_sidecar(sidecar_file_path, meta)
     return cache_path, meta

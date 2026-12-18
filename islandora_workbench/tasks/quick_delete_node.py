@@ -18,18 +18,18 @@ class QuickDeleteNodeTask(Task):
     def general_checks(self):
         pass
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         pass
 
-    def prepare_run(self):
+    def general_process(self):
         pass
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         self.ctx["log"].info("--quick_delete_node task started for " + row["node_id"])
 
         if value_is_numeric(row["node_id"]):
             response = issue_request(
-                self.ctx["config"], "GET", row["node_id"] + "?_format=json"
+                self.ctx, "GET", row["node_id"] + "?_format=json"
             )
             if response.status_code != 200:
                 message = f"Sorry, {row['node_id']} can't be accessed. Please confirm the node exists and is accessible to the user defined in your Workbench configuration."
@@ -39,7 +39,7 @@ class QuickDeleteNodeTask(Task):
                 )
                 raise WorkbenchException(message)
         else:
-            node_id = get_nid_from_url_alias(self.ctx["config"], row["node_id"])
+            node_id = get_nid_from_url_alias(self.ctx, row["node_id"])
             if node_id is False:
                 message = f"Sorry, {row['node_id']} can't be accessed. Please confirm the node exists and is accessible to the user defined in your Workbench configuration."
                 self.ctx["log"].error(message)
@@ -47,7 +47,7 @@ class QuickDeleteNodeTask(Task):
             else:
                 row["node_id"] = node_id
                 response = issue_request(
-                    self.ctx["config"], "GET", f'{self.ctx["config"]["host"]}/node/{row["node_id"]}' + "?_format=json"
+                    self.ctx, "GET", f'{self.ctx["config"]["host"]}/node/{row["node_id"]}' + "?_format=json"
                 )
                 if response.status_code != 200:
                     message = f"Sorry, {row['node_id']} can't be accessed. Please confirm the node exists and is accessible to the user defined in your Workbench configuration."
@@ -60,26 +60,30 @@ class QuickDeleteNodeTask(Task):
             entity = response.json()
             if "type" in entity:
                 if entity["type"][0]["target_type"] == "node_type":
-                    media_messages = []
+                    media_messages = []  # Stores tuples of (message, success) for media deletion results.
                     # Delete the node's media first.
                     if self.ctx["config"]["delete_media_with_nodes"] is True:
                         media_endpoint = (self.ctx["config"]["host"] + "/node/" + str(row["node_id"]) + "/media?_format=json")
-                        media_response = issue_request(self.ctx["config"], "GET", media_endpoint)
+                        media_response = issue_request(self.ctx, "GET", media_endpoint)
                         media_response_body = media_response.json()
                         for media in media_response_body:
                             if "mid" in media:
                                 media_id = media["mid"][0]["value"]
                                 media_delete_status_code = remove_media_and_file(
-                                    self.ctx["config"], media_id
+                                    self.ctx, media_id
                                 )
                                 if media_delete_status_code == 204:
                                     media_messages.append(
-                                        "+ Media " + self.ctx["config"]["host"] + "/media/" + str(media_id) + " deleted."
+                                        (f'+ Media {self.ctx["config"]["host"]}/media/{media_id} deleted.', True)
+                                    )
+                                else:
+                                    media_messages.append(
+                                        (f'+ Media {self.ctx["config"]["host"]}/media/{media_id} could not be deleted. HTTP response code was {media_delete_status_code}.', False)
                                     )
 
                     # Then the node.
                     node_endpoint = self.ctx["config"]["host"] + "/node/" + str(row["node_id"]) + "?_format=json"
-                    node_response = issue_request(self.ctx["config"], "DELETE", node_endpoint)
+                    node_response = issue_request(self.ctx, "DELETE", node_endpoint)
                     if node_response.status_code == 204:
                         if self.ctx["config"]["progress_bar"] is False:
                             print("Node " + str(row["node_id"]) + " deleted.")
@@ -87,10 +91,12 @@ class QuickDeleteNodeTask(Task):
                             f"Node {row['node_id']} deleted.",
                             log_only=self.ctx["config"]["progress_bar"]
                         )
-                    if self.ctx["config"]["delete_media_with_nodes"] and not self.ctx["config"]["progress_bar"]:
-                        if len(media_messages):
-                            for media_message in media_messages:
-                                print(media_message)
+                    if self.ctx["config"]["delete_media_with_nodes"]:
+                        for media_message in media_messages:
+                            if media_message[1] is True:
+                                self.ctx["log"].info(media_message[0], log_only=self.ctx["config"]["progress_bar"])
+                            else:
+                                self.ctx["log"].error(media_message[0], log_only=self.ctx["config"]["progress_bar"])
                     return
 
             message = f"{row['node_id']} does not apear to be a node."

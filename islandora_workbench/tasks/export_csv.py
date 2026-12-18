@@ -43,10 +43,10 @@ class ExportCsvTask(Task):
             self.ctx["log"].error(message)
             raise WorkbenchValidationException(message)
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         pass
 
-    def prepare_run(self):
+    def general_process(self):
         if self.ctx["config"]["export_file_directory"] is not None and os.path.isdir(self.ctx["config"]["export_file_directory"]) is False:
             try:
                 os.mkdir(self.ctx["config"]["export_file_directory"])
@@ -67,6 +67,6 @@ class ExportCsvTask(Task):
             self.ctx["progress_bar"].updateAmount(self.ctx["csv"].num_rows)
         self.ctx["log"].info(f"CSV export saved at {csv_file_path}")
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         # This task exports the CSV using the CSVExporter class, so we don't need to process each row individually.
         pass

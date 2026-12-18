@@ -25,7 +25,7 @@ class CreateRedirectsTask(Task):
         self.testing_flags["redirect_warnings"] = False
 
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         try:
             self.do_redirect_check(row, row_number)
         except RedirectInternalException as e:
@@ -38,18 +38,19 @@ class CreateRedirectsTask(Task):
         self.ctx["log"].info(message, log_only=True)
 
 
-    def finish_check(self):
+    def finish_checks(self):
         if self.testing_flags["redirect_warnings"]:
             message = "One or more warnings were generated during the redirect creation checks. Please review the log file for details."
             self.ctx["log"].warning(message, display_only=True)
 
-    def prepare_run(self):
+    def general_process(self):
         pass
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         try:
             self.do_redirect_check(row, row_number)
         except RedirectInternalException as e:
+            # Catch the exception and log it, but we don't fail the entire run because of it. We just skip this row.
             self.ctx["log"].warning(str(e))
             return
 
@@ -65,7 +66,7 @@ class CreateRedirectsTask(Task):
         redirect_endpoint = self.ctx["config"]["host"] + "/entity/redirect?_format=json"
         headers = {"Content-Type": "application/json"}
         response = issue_request(
-            self.ctx["config"], "POST", redirect_endpoint, headers, redirect
+            self.ctx, "POST", redirect_endpoint, headers, redirect
         )
         if response.status_code == 201:
             message = (
@@ -80,7 +81,6 @@ class CreateRedirectsTask(Task):
                 log_message=message + f" HTTP status code: {response.status_code}",
                 log_only=self.ctx["config"]["progress_bar"]
             )
-
 
     def do_redirect_check(self, row: Union[dict, str], row_number: int):
         """Internal checks because we do the same checks in check_row() and process_row()

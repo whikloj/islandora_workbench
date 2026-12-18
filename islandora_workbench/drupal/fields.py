@@ -9,10 +9,8 @@ by workbench and workbench_utils.py to instantiate the correct class for each fi
 
 """
 import json
-import logging
 import os
 import re
-import sys
 from typing import Union, Literal
 
 from islandora_workbench.checks.validation import validate_latlong_value, validate_edtf_date, validate_link_value, \
@@ -2137,13 +2135,13 @@ class WorkbenchFieldFactory:
 
 
 def serialize_field_json(
-    config: dict, field_definitions: dict, field_name: str, field_data: str
+    ctx: dict, field_definitions: dict, field_name: str, field_data: str
 ) -> str:
     """Serializes JSON from a Drupal field into a string consistent with Workbench's CSV-field input format.
     Parameters
         ----------
-        config : dict
-            The configuration settings defined by workbench_config.get_config().
+        ctx : dict
+            The context dictionary containing the configuration and other relevant data.
         field_definitions : dict
             The field definitions object defined by get_field_definitions().
         field_name : string
@@ -2162,21 +2160,21 @@ def serialize_field_json(
         field_definitions[field_name]["field_type"]
     )
     csv_field_data = serialized_field.serialize(
-        config, field_definitions, field_name, field_data
+        ctx, field_definitions, field_name, field_data
     )
 
     return csv_field_data
 
 
 def get_required_bundle_fields(
-    config: dict, entity_type: str, bundle_type: str
+    ctx: dict, entity_type: str, bundle_type: str
 ) -> list:
     """Gets a list of required fields for the given bundle type.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing the configuration and other relevant data.
     entity_type : string
         One of 'node', 'media', or 'taxonomy_term'.
     bundle_type : string
@@ -2189,7 +2187,7 @@ def get_required_bundle_fields(
         A list of Drupal field names that are configured as required for this bundle, e.g
         ['required_field1_name', 'required_field2_name'].
     """
-    field_definitions = get_field_definitions(config, entity_type, bundle_type)
+    field_definitions = get_field_definitions(ctx, entity_type, bundle_type)
     required_drupal_fields = list()
     for drupal_fieldname, field_info in field_definitions.items():
         if (
@@ -2387,7 +2385,7 @@ def find_or_create_term(
             The term ID, or False if the term was not created.
     """
     # Check to see if term exists; if so, return its ID, if not, proceed to create it.
-    tid = find_term_in_vocab(ctx["config"], vocab_id, term_name)
+    tid = find_term_in_vocab(ctx, vocab_id, term_name)
     if value_is_numeric(tid):
         if log_term_create:
             ctx["log"].info(
@@ -2427,7 +2425,7 @@ def find_or_create_term(
     }
 
     term.update(term_field_data)
-    return send_to_term_endpoint(ctx["config"], term)
+    return send_to_term_endpoint(ctx, term)
 
 
 def get_term_field_data(
@@ -2500,7 +2498,7 @@ def get_term_field_data(
             # term anyway but log that the parent could not be found.
             if "parent" in term_csv_row and len(term_csv_row["parent"].strip()) != 0:
                 parent_tid = find_term_in_vocab(
-                    ctx["config"], vocab_id, term_csv_row["parent"]
+                    ctx, vocab_id, term_csv_row["parent"]
                 )
                 if value_is_numeric(parent_tid):
                     term_field_data["parent"][0]["target_id"] = str(parent_tid)
@@ -2515,7 +2513,7 @@ def get_term_field_data(
                         + term_csv_row["parent"]
                         + "\", which isn't present in that vocabulary (possibly hasn't been create yet?)."
                     )
-                    logging.warning(message)
+                    ctx["log"].warning(message)
 
             # 'parent' is not a field added to the term JSON in the field handlers, so skip it.
             if field_name == "parent":
@@ -2536,7 +2534,7 @@ def get_term_field_data(
                         + term_csv_row["weight"]
                         + '", which must be an integer.'
                     )
-                    logging.warning(message)
+                    ctx["log"].warning(message)
 
             # 'weight' is not a field added to the term JSON in the field handlers, so skip it.
             if field_name == "weight":

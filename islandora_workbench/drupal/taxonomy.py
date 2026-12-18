@@ -1,6 +1,5 @@
 """Higher level taxonomy related functions for creating and updating terms in Drupal."""
 
-import logging
 from typing import Union
 
 from islandora_workbench.drupal.utils import issue_request
@@ -60,13 +59,13 @@ def update_term(ctx: dict, term_id: Union[str, int], term_data: dict) -> dict:
     return result
 
 
-def ping_vocabulary(config: dict, vocab_id: str) -> bool:
+def ping_vocabulary(ctx: dict, vocab_id: str) -> bool:
     """Ping the node to see if it exists.
 
     Parameters
     ----------
-    config : dict
-        The configuration settings defined by workbench_config.get_config().
+    ctx : dict
+        The context dictionary containing configuration settings and logging context.
     vocab_id : str
         The string with the vocabulary ID being pinged.
     Returns
@@ -75,20 +74,17 @@ def ping_vocabulary(config: dict, vocab_id: str) -> bool:
         Returns Ture if HTTP status code returned is 200, if not False is returned.
     """
     url = (
-        config["host"]
+        ctx["config"]["host"]
         + "/entity/taxonomy_vocabulary/"
         + vocab_id.strip()
         + "?_format=json"
     )
-    response = issue_request(config, "GET", url)
+    response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         return True
     else:
-        logging.warning(
-            "Node ping (GET) on %s returned a %s status code.",
-            url,
-            response.status_code,
+        ctx["log"].warning(
+            f"Node ping (GET) on {url} returned a {response.status_code} status code.",
+            log_only=True
         )
         return False
-
-

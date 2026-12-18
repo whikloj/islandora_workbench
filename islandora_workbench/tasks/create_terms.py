@@ -15,20 +15,20 @@ class CreateTermsTask(Task):
     name = "create_terms"
     required_fields = ("term_name",)
     required_config_keys = ("task", "host", "username", "password", "vocab_id")
+    parent_id_field = "parent"  # Necessary so the ParentPrecedsChildCheck uses the correct field.
+    id_field = "term_name"
 
     def __init__(self, ctx: dict):
         super().__init__(ctx)
-        self.id_field = "term_name"
-        self.parent_id_field = "parent"  # Necessary do the ParentPrecedsChildCheck uses the correct field.
         if "vocab_id" not in self.ctx["config"]:
             raise ValueError("Missing required config key: vocab_id")
         self.required_fields = tuple(
-            get_required_bundle_fields(self.ctx["config"], "taxonomy_term", self.ctx["config"]["vocab_id"]) + list(
+            get_required_bundle_fields(self.ctx, "taxonomy_term", self.ctx["config"]["vocab_id"]) + list(
                 self.required_fields
             )
         )
         self.field_configs["entity_field_definitions"] = get_field_definitions(
-            self.ctx["config"], "taxonomy_term", self.ctx["config"]["vocab_id"]
+            self.ctx, "taxonomy_term", self.ctx["config"]["vocab_id"]
         )
 
     def general_checks(self):
@@ -37,8 +37,8 @@ class CreateTermsTask(Task):
         for taxonomy_reference_field in self.field_configs["taxonomy_term_reference"]:
             try:
                 vocabularies = get_field_vocabularies(
-                    self.ctx["config"], self.field_configs["entity_field_definitions"], taxonomy_reference_field
-                )
+                    self.field_configs["entity_field_definitions"], taxonomy_reference_field
+                    )
                 _ = len(vocabularies)
             except TypeError:
                 message = f'Workbench cannot get vocabularies linked to field "{taxonomy_reference_field}". Please confirm that field has at least one vocabulary.'
@@ -53,7 +53,7 @@ class CreateTermsTask(Task):
 
 
 
-    def check_row(self, row: Union[dict, str], row_number: int):
+    def row_checks(self, row: Union[dict, str], row_number: int):
         row_errors = []
         if "term_name" in row and len(row["term_name"]) > 255:
             message = (
@@ -145,7 +145,7 @@ class CreateTermsTask(Task):
             if len(row[taxonomy_reference_field]) > 0:
                 try:
                     if validate_taxonomy_reference_value_action(
-                        self.ctx["config"],
+                        self.ctx,
                         self.field_configs["entity_field_definitions"],
                         taxonomy_reference_field,
                         row[taxonomy_reference_field],
@@ -189,7 +189,7 @@ class CreateTermsTask(Task):
             raise WorkbenchValidationException(f"Errors found in CSV data:\n{error_messages}")
 
 
-    def finish_check(self):
+    def finish_checks(self):
         if len(self.field_configs["geolocation"]) > 0:
             message = "OK, geolocation field values in the CSV file validate."
             self.ctx["log"].info(message)
@@ -234,17 +234,17 @@ class CreateTermsTask(Task):
                     "OK, term IDs/names in CSV file exist in their respective taxonomies."
                 )
 
-    def prepare_run(self):
+    def general_process(self):
         self.required_fields = tuple(
-            get_required_bundle_fields(self.ctx["config"], "taxonomy_term", self.ctx["config"]["vocab_id"]) + list(
+            get_required_bundle_fields(self.ctx, "taxonomy_term", self.ctx["config"]["vocab_id"]) + list(
                 self.required_fields
             )
         )
         self.field_configs["entity_field_definitions"] = get_field_definitions(
-            self.ctx["config"], "taxonomy_term", self.ctx["config"]["vocab_id"]
+            self.ctx, "taxonomy_term", self.ctx["config"]["vocab_id"]
         )
 
-    def process_row(self, row: Union[dict, str], row_number: int):
+    def row_process(self, row: Union[dict, str], row_number: int):
         term_id = find_or_create_term(self.ctx, self.ctx["config"]["vocab_id"], row["term_name"], row)
         if term_id is False:
             self.ctx["log"].error(f'Error: Term "{row["term_name"]}" not created. See log for more information.')
