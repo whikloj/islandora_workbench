@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import Union
 
 from islandora_workbench.checks import validation
-from islandora_workbench.drupal.client import ping_media_bundle
 from islandora_workbench.drupal.field_definitions import get_field_definitions
 from islandora_workbench.drupal.media import create_media
 from islandora_workbench.drupal.node import get_nid_from_url_alias, ping_node
@@ -27,7 +26,6 @@ class AddMediaTask(Task):
             self.ctx["log"].warning(
                 "Configuration setting 'allow_missing_files' is set to 'true'. This may result in media being created without files."
             )
-            self.required_fields = tuple("node_id")
         self.field_configs["additional_files"] = convert_list_of_single_key_dicts_to_dict(self.ctx["config"].get("additional_files", []))
         self.field_configs["entity_field_definitions"] = get_field_definitions(self.ctx, "media", self.ctx["config"]["media_type"])
 
@@ -78,38 +76,6 @@ class AddMediaTask(Task):
                         self.ctx, field_value, row[self.id_field]
                     )
 
-        if "file" in row and not self.ctx["config"]["allow_missing_files"]:
-            file_check = row["file"].strip()
-            # Check for and log empty 'file' values.
-            if len(file_check) == 0:
-                message = f"CSV row with ID {row[self.id_field]} contains an empty \"file\" value."
-                self.ctx["log"].warning(message)
-
-        if "file" in row and self.ctx["config"]["validate_fixity_during_check"] and self.ctx["config"]["fixity_algorithm"] is not None:
-            file_and_checksum_in_csv = "checksum" in row
-            if file_and_checksum_in_csv:
-                file_name = row["file"]
-                if not file_name.lower().startswith("http"):
-                    filepath = Path(file_name)
-                    if not filepath.is_absolute():
-                        filepath = Path(self.ctx["config"]["input_dir"]) / filepath
-                    hash_from_local = get_file_hash_from_local(str(filepath), self.ctx["config"]["fixity_algorithm"])
-                    if hash_from_local is False:
-                        return
-
-                    if hash_from_local == row["checksum"].strip():
-                        self.ctx["log"].info(
-                            f'Local {self.ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{filepath}" ({hash_from_local}) match.'
-                        )
-                    else:
-                        self.ctx["log"].warning(
-                            f'Local {self.ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{filepath}" (named in CSV row "{row[self.ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, CSV: {row["checksum"]}).'
-                        )
-            else:
-                self.ctx["log"].warning(
-                    f"Could not validate checksum for row {row[self.id_field]}"
-                )
-
         if (
                 not self.ctx["config"]["nodes_only"]
                 and (
@@ -117,55 +83,75 @@ class AddMediaTask(Task):
                         or self.ctx["config"]["paged_content_from_directories_parents_exist"] is False
                 )
         ):
-            if not self.ctx["config"]["allow_missing_files"] and "file" in row:
+            if "file" in row:
                 file_check = row["file"].strip()
                 # Check for and log empty 'file' values.
                 if len(file_check) == 0:
-                    message = f"CSV row with ID {row[self.id_field]} contains an empty \"file\" value."
+                    message = f"CSV row ({row_number}) with ID {row[self.id_field]} contains an empty \"file\" value."
                     self.ctx["log"].warning(message)
+                # Check for files that cannot be found.
+                elif not check_file_exists(self.ctx, row["file"]):
+                    self.testing_flags["rows_with_missing_files"] = True
+                    message = f'File "{row["file"]}" identified in CSV "file" column for row ({row_number}) with ID "{row[self.id_field]}" not found.'
+                    self.ctx["log"].error(message)
+                    self.testing_flags["rows_with_missing_files"] = True
+                    if not self.ctx["config"]["allow_missing_files"] and not self.ctx["config"]["perform_soft_checks"]:
+                        raise WorkbenchValidationException(message)
+                else:
+                    if self.ctx["config"]["validate_fixity_during_check"] and self.ctx["config"]["fixity_algorithm"] is not None:
+                        file_and_checksum_in_csv = "checksum" in row
+                        if file_and_checksum_in_csv:
+                            file_name = row["file"]
+                            if not file_name.lower().startswith("http"):
+                                filepath = Path(file_name)
+                                if not filepath.is_absolute():
+                                    filepath = Path(self.ctx["config"]["input_dir"]) / filepath
+                                hash_from_local = get_file_hash_from_local(
+                                    str(filepath), self.ctx["config"]["fixity_algorithm"]
+                                    )
+                                if hash_from_local is False:
+                                    return
 
+                                if hash_from_local == row["checksum"].strip():
+                                    self.ctx["log"].info(
+                                        f'Local {self.ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{filepath}" ({hash_from_local}) match.'
+                                    )
+                                else:
+                                    self.ctx["log"].warning(
+                                        f'Local {self.ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{filepath}" (named in CSV row "{row[self.ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, CSV: {row["checksum"]}).'
+                                    )
+                        else:
+                            self.ctx["log"].warning(
+                                f"Could not validate checksum for row {row[self.id_field]}"
+                            )
 
-            # Check for files that cannot be found.
-            if not check_file_exists(self.ctx, row["file"]):
-                message = f'File "{row["file"]}" identified in CSV "file" column for row with ID "{row[self.id_field]}" not found.'
-                self.ctx["log"].error(message)
-                self.testing_flags["rows_with_missing_files"] = True
-                if self.ctx["config"]["allow_missing_files"] is False and self.ctx["config"]["perform_soft_checks"] is False:
-                    raise WorkbenchValidationException(message)
+                    # Verify that all media bundles/types exist.
+                    media_type = set_media_type(self.ctx, row["file"], "file", row)
+                    validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, self.field_configs["entity_field_definitions"])
 
-
-            # Verify that all media bundles/types exist.
-            if "file" in row and len(row["file"]) != 0:
-                media_type = set_media_type(self.ctx, row["file"], "file", row)
-                validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, self.field_configs["entity_field_definitions"])
-
-            if "additional_files" in self.config_keys and len(self.ctx["config"]["additional_files"]) > 0:
+            if "additional_files" in self.config_keys and len(self.field_configs["additional_files"]) > 0:
                 # Check existence of files named in columns identified as 'additional_files' columns.
-                for additional_file_field in self.ctx["config"]["additional_files"]:
+                for additional_file_field in self.field_configs["additional_files"].keys():
                     additional_file_field_value = row[additional_file_field].strip()
                     if len(additional_file_field_value) == 0:
                         message = (
-                            f"CSV row with ID {row[self.id_field]} contains an empty value in its \"{additional_file_field}\" column."
+                            f"CSV row ({row_number}) with ID {row[self.id_field]} contains an empty value in its \"{additional_file_field}\" column."
                         )
                         self.ctx["log"].warning(message)
-
-                    if not check_file_exists(self.ctx, additional_file_field_value):
+                    elif not check_file_exists(self.ctx, additional_file_field_value):
                         self.testing_flags["missing_additional_files"] = True
                         message = (
                             'Additional file "'
                             + additional_file_field_value
                             + '" in CSV column "'
                             + additional_file_field
-                            + '" in row with ID '
+                            + f'" in row ({row_number}) with ID '
                             + row[self.id_field]
                             + " not found or not accessible."
                         )
-                        if not self.ctx["config"]["allow_missing_files"]:
-                            self.ctx["log"].error(message)
-                            if not self.ctx["config"]["perform_soft_checks"]:
-                                raise WorkbenchValidationException(message)
-                        else:
-                            self.ctx["log"].error(message)
+                        self.ctx["log"].error(message)
+                        if not self.ctx["config"]["allow_missing_files"] and not self.ctx["config"]["perform_soft_checks"]:
+                            raise WorkbenchValidationException(message)
 
                     # Now validate the media type and bundles for each additional file fields.
                     if len(row[additional_file_field].strip()) > 0:

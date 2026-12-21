@@ -352,7 +352,17 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                             )
 
                         row = clean_csv_values(config, row)
-                        csv_writer.writerow(row)
+                        try:
+                            csv_writer.writerow(row)
+                        except ValueError as err:
+                            if "contains fields not in fieldnames" in str(err):
+                                message = (
+                                    f"CSV file {source_file_path} has a problem on row {row_num}. There is a mismatch between the number of columns in the header row and the number of columns in the data row."
+                                )
+                                ctx["log"].error(message)
+                                raise WorkbenchCsvReaderException(message)
+                            else:
+                                raise err
                         if parent_field:
                             ids.append((row.get(config["id_field"]) or "").strip())
                             parents.append((row.get(parent_field) or "").strip())
@@ -381,6 +391,15 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
         )
         ctx['log'].error(message)
         raise WorkbenchCsvReaderException(f"Error: {message}")
+    except ValueError as err:
+        if "contains fields not in fieldnames" in str(err):
+            message = (
+                "CSV file "
+                + source_file_path
+                + " has a problem: "
+                + str(err)
+                + ". This is usually caused by a mismatch between the number of columns in the header row and the number of columns in one or more data rows. Check for missing or extra commas, or for quoted fields that contain commas."
+            )
 
 
 def clean_csv_values(config: dict, row: dict) -> dict:

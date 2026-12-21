@@ -1675,6 +1675,7 @@ class TestExportCSVWithAdditionalFiles(WorkbenchTest):
         cleanup_paths(
             create_config_file_path,
             rollback_csv,
+            os.path.join(os.path.dirname(rollback_csv), "rollback.yml"),
         )
 
     def test_export_additional_files_as_urls(self, setup_nodes):

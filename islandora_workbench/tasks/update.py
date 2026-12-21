@@ -12,10 +12,11 @@ from islandora_workbench.drupal.client import get_entity_fields, is_revisions_en
 from islandora_workbench.drupal.field_definitions import get_field_definitions
 from islandora_workbench.drupal.node import update_node, get_nid_from_url_alias, ping_node
 from islandora_workbench.drupal.utils import validate_language_code
-from islandora_workbench.checks.validation import validate_url_aliases_action, \
-    validate_geolocation_fields_action, validate_input_dir, validate_node_created_date_action, \
-    validate_link_fields_action, validate_authority_link_value_action, validate_taxonomy_reference_value_action, \
-    validate_typed_relation_field_value_action, validate_media_track_value, validate_entity_reference_view_endpoints
+from islandora_workbench.checks.validation import validate_url_aliases_action, validate_geolocation_fields_action, \
+    validate_input_dir, validate_node_created_date_action, validate_link_fields_action, \
+    validate_authority_link_value_action, validate_taxonomy_reference_value_action, \
+    validate_typed_relation_field_value_action, validate_media_track_value, validate_entity_reference_view_endpoints, \
+    validate_edtf_date
 
 
 class UpdateTask(Task):
@@ -59,6 +60,7 @@ class UpdateTask(Task):
 
         remove_fields = ["title", "url_alias", "image_alt_text", "media_use_tid", "revision_log", "node_id"]
         csv_column_headers = [header for header in self.ctx["csv"].field_names if header not in remove_fields]
+        self.generate_field_lists(self.ctx["csv"].field_names)
 
         # langcode is a standard Drupal field but it doesn't show up in any field configs.
         # Set this so we can validate langcode below in check_row.
@@ -85,6 +87,7 @@ class UpdateTask(Task):
         self.ctx["log"].info("OK, CSV column headers match Drupal field names.")
 
         validate_entity_reference_view_endpoints(self.ctx, csv_column_headers)
+        self.testing_flags["new_terms_created"] = False
 
     def row_checks(self, row: Union[dict, str], row_number: int):
         csv_column_headers = copy.copy(self.ctx["csv"].field_names)
@@ -131,24 +134,35 @@ class UpdateTask(Task):
                     self.ctx["log"].error(f"Row {row_number}: {str(e)}", log_only=True)
                     row_level_errors.append(f"Row {row_number}: {str(e)}")
 
+        if "created" in row and row["created"].strip() != "":
+            try:
+                validate_node_created_date_action(self.ctx["config"], row, "created")
+            except WorkbenchValidationException as e:
+                self.ctx["log"].error(f"Row {row_number}: {str(e)}", log_only=True)
+                row_level_errors.append(f"Row {row_number}: {str(e)}")
+
         # Validate dates in any other fields that are of type 'edtf'.
         for field_name in self.field_types["edtf"]:
             if field_name in row and row[field_name].strip() != "":
-                try:
-                    validate_node_created_date_action(self.ctx["config"], row, field_name)
-                except WorkbenchValidationException as e:
-                    self.ctx["log"].error(f"Row {row_number}: {str(e)}", log_only=True)
-                    row_level_errors.append(f"Row {row_number}: {str(e)}")
+                values = row[field_name].split(self.ctx["config"]["subdelimiter"])
+                for value in values:
+                    if not validate_edtf_date(value):
+                        message = (
+                            f'Row {row_number}: CSV field "{field_name}" in record ({row_number}) with ID {row_id} contains a value "{value}" that is not a valid EDTF date.')
+                        self.ctx["log"].error(message, log_only=True)
+                        row_level_errors.append(message)
 
         # Taxonomy term references
         for field_name in self.field_types["taxonomy_term_reference"]:
             if field_name in row and row[field_name].strip() != "" and "vocabularies" in \
                     self.field_configs["entity_field_definitions"][field_name]:
                 try:
-                    validate_taxonomy_reference_value_action(
+                    new_terms = validate_taxonomy_reference_value_action(
                         self.ctx["config"], self.field_configs["entity_field_definitions"], field_name,
                         row[field_name], row_number
                         )
+                    if new_terms:
+                        self.testing_flags["new_terms_created"] = True
                 except WorkbenchValidationException as e:
                     self.ctx["log"].warning(f"Row {row_number}: {str(e)}", log_only=True)
                     row_level_warnings.append(f"Row {row_number}: {str(e)}")
@@ -197,10 +211,12 @@ class UpdateTask(Task):
         for field_name in self.field_types["typed_relation"]:
             if field_name in row and row[field_name].strip() != "":
                 try:
-                    validate_typed_relation_field_value_action(
+                    new_terms = validate_typed_relation_field_value_action(
                         self.ctx, self.field_configs["entity_field_definitions"], field_name,
                         row[field_name], row_number
                     )
+                    if new_terms:
+                        self.testing_flags["new_terms_created"] = True
                 except WorkbenchValidationException as e:
                     self.ctx["log"].error(f"Row {row_number}: {str(e)}", log_only=True)
                     row_level_errors.append(f"Row {row_number}: {str(e)}")
@@ -260,6 +276,26 @@ class UpdateTask(Task):
             self.ctx["log"].warning(f"Row {row_number} has validation warnings:", print_only=True)
             for warning in row_level_warnings:
                 self.ctx["log"].warning(warning, print_only=True)
+
+    def finish_checks(self):
+        if self.testing_flags["new_terms_created"] and self.ctx["config"]["allow_adding_terms"]:
+            if self.ctx["config"]["validate_terms_exist"]:
+                message = "OK, term IDs/names in CSV file exist in their respective taxonomies"
+                if self.ctx["config"]["log_term_creation"]:
+                    message += " (new terms will be created as noted in the Workbench log)."
+                else:
+                    message += ' (new terms will be created but not noted in the Workbench log since "log_term_creation" is set to false).'
+
+            else:
+                if self.ctx["config"]["log_term_creation"]:
+                    message = "Skipping check for existence of terms (new terms will be created as noted in the Workbench log)."
+                else:
+                    message = 'Skipping check for existence of terms (note: terms will be created but not noted in the Workbench log - "log_term_creation" is set to false).'
+                self.ctx["log"].warning(
+                    "Skipping check for existence of terms (but new terms will be created).", log_only=True
+                )
+            self.ctx["log"].info(message, print_only=True)
+
 
     def general_process(self):
         if self.ctx["config"]["log_term_creation"] is False:

@@ -81,6 +81,8 @@ class Task(ABC):
         self.config_keys = []
         # ID field
         self.id_field = self.ctx["config"]["id_field"] if "id_field" in self.ctx["config"] else "ID"
+        # Are we doing a check?
+        self.is_check_mode = self.ctx["config"].get("check", False)
         # Field configurations
         self.field_configs: dict = {  # list of fields that are valid for the entity type and bundle being processed.
             "entity_fields": [],  # entity field definitions for the entity type and bundle being processed.
@@ -162,7 +164,7 @@ class Task(ABC):
         """Perform checks."""
         if self.is_use_csv:
             # Checking that all rows have the same number of columns as there are headers occurs when generating the CSV reader, so we can just log a message here.
-            self.ctx["log"].info(f"OK, all {self.ctx['csv'].get_row_count()} rows in the CSV file have the same number of columns as there are headers ({len(self.ctx['csv'].field_names)}).")
+            self.ctx["log"].info(f"OK, all {self.ctx['csv'].row_count} rows in the CSV file have the same number of columns as there are headers ({len(self.ctx['csv'].field_names)}).")
 
         self.prepare()
         common_checks_before_task(self.ctx, self.is_use_csv, self.check_log_message)
@@ -343,7 +345,7 @@ def validate_media_type_and_extensions(ctx, file_path: str, media_type: str, med
     :raises WorkbenchValidationException: If the media type does not exist in Drupal or if the file extension is not allowed for that media type.
     """
     media_bundle_response_code = ping_media_bundle(
-        ctx["config"], media_type
+        ctx, media_type
     )
     if media_bundle_response_code == 404:
         message = f'File "{file_path}" will create a media of type ({media_type}), but that media type is not configured in the destination Drupal. Please make sure your media type configuration matches your Drupal configuration.'

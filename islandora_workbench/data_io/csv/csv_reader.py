@@ -23,8 +23,9 @@ class CsvReader:
     @classmethod
     def open(cls, ctx: dict, parent_field: Optional[str] = None) -> "CsvReader":
         """Open a CSV file and return a CsvReader instance, loading or creating a sidecar file as needed."""
-        source_path = get_source_file_path(ctx['config'])
+        source_path = get_source_file_path(ctx)
         path, meta = load_or_create(ctx, source_path, parent_field)
+        meta["delimiter"] = ctx['config'].get("delimiter", ",")
         if "max_cached_rows" in ctx['config']:
             return cls(path, meta, max_cached_rows=ctx['config']["max_cached_rows"])
         return cls(path, meta)
@@ -49,7 +50,7 @@ class CsvReader:
         if self.row_count <= self._limit:
             # If we have a small enough CSV but haven't cached the rows yet, read them into memory and cache them.
             with open(self.path, newline="", encoding="utf-8") as fh:
-                self._rows = list(csv.DictReader(fh))
+                self._rows = list(csv.DictReader(fh, delimiter=self.meta["delimiter"]))
             return iter(self._rows)
         # Otherwise, just return a generator that reads the rows from the CSV file on demand.
         return self._stream()
@@ -57,7 +58,7 @@ class CsvReader:
     def _stream(self):
         """Return a generator that reads the rows from the CSV file on demand."""
         with open(self.path, newline="", encoding="utf-8") as fh:
-            yield from csv.DictReader(fh)
+            yield from csv.DictReader(fh, delimiter=self.meta["delimiter"])
 
 
 

@@ -167,7 +167,7 @@ def common_checks_before_task(ctx: dict, use_csv: bool, log_message: str):
     if log_message:
         ctx["log"].info(log_message)
 
-    check_for_workbench_updates(ctx["context"]["config"])
+    check_for_workbench_updates(ctx["config"])
     validate_input_dir(ctx["config"])
     input_data_zip_archives_checks(ctx)
 

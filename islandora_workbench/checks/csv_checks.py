@@ -152,7 +152,7 @@ class ParentPrecedesChildCheck:
         for n, row_id, parent in self.pending:
             if parent in self.seen:
                 # defined, but later in the file
-                errors.append(f"Row {n} (ID {row_id}): parent {parent} first appears in row {self.seen[parent]}, after its child.")
+                errors.append(f"Row {n}: Child item with CSV ID \"{row_id}\" must come after its parent (CSV ID \"{parent}\") in the CSV file.")
                 self.pending.remove((n, row_id, parent))
         if len(errors) > 0:
             ctx["log"].error("Parent ID check failed:\n" + "\n".join(errors))

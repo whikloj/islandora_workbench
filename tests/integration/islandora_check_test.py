@@ -7,26 +7,22 @@ and islandora_hooks_test.py also contain tests that interact with an Islandora i
 """
 
 import os
-import sys
 import tempfile
 
-import subprocess
 import re
-from pathlib import Path
 
 import pytest
 import requests
-import json
 import urllib.parse
 import unittest
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent))
-from workbench_test_class import (
+from tests.workbench_test_class import (
     WorkbenchTest,
     AdminUser,
     collect_nids_from_create_output,
     cleanup_paths,
     WB_INTEGRATION_TEST_HOST,
+    run_workbench
 )
 
 
@@ -42,15 +38,13 @@ class TestFailToConnect(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
+        cmd = ["--config", config_file_path, "--check"]
         try:
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(
-                "Workbench can't connect to https://somebadhost.org", output
+                "Workbench could not connect to https://somebadhost.org", output
             )
-        except subprocess.CalledProcessError as err:
-            pass
         finally:
             cleanup_paths(
                 config_file_path,
@@ -71,9 +65,9 @@ class TestCreateCheck(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
 
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         try:
             assert re.search("Configuration and input data appear to be valid", output)
         finally:
@@ -125,11 +119,15 @@ class TestCheckFromGoogleSpreadsheetCheck(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
 
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
 
-        cleanup_paths(config_file_path)
+        cleanup_paths(
+            config_file_path,
+            os.path.join(self.temp_dir, "rollback.csv"),
+            os.path.join(self.temp_dir, "rollback.yml"),
+        )
 
         assert re.search("Extracting CSV data from https://docs.google.com", output)
         assert re.search("Configuration and input data appear to be valid", output)
@@ -140,9 +138,9 @@ class TestCheckFromGoogleSpreadsheetCheck(WorkbenchTest):
         configuration["google_sheets_gid"] = 1867618389
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         cleanup_paths(config_file_path)
 
         assert re.search("OK, all 3 rows in the CSV file", output)
@@ -152,9 +150,9 @@ class TestCheckFromGoogleSpreadsheetCheck(WorkbenchTest):
         configuration["google_sheets_gid"] = 390347846
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         cleanup_paths(config_file_path)
 
         assert re.search("OK, all 5 rows in the CSV file", output)
@@ -164,9 +162,9 @@ class TestCheckFromGoogleSpreadsheetCheck(WorkbenchTest):
         configuration["google_sheets_gid"] = 953977578
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         cleanup_paths(config_file_path)
 
         assert re.search("OK, all 1 rows in the CSV file", output)
@@ -184,9 +182,9 @@ class TestUpdateCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         try:
             assert re.search("Configuration and input data appear to be valid", output)
         finally:
@@ -209,9 +207,9 @@ class TestDeleteCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         try:
             assert re.search("Configuration and input data appear to be valid", output)
         finally:
@@ -235,9 +233,9 @@ class TestAddMediaCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         try:
             assert re.search("Configuration and input data appear to be valid", output)
         finally:
@@ -263,9 +261,9 @@ class TestCreateMaxNodeTitleLengthCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         try:
             assert re.search(
                 'CSV field "title" in record with ID 03 contains a value that is longer .32 characters',
@@ -282,6 +280,8 @@ class TestCreateMaxNodeTitleLengthCheck(WorkbenchTest):
         finally:
             cleanup_paths(
                 config_file_path,
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml"),
                 os.path.join(
                     self.temp_dir, "create_max_node_title_length.csv.preprocessed"
                 ),
@@ -311,9 +311,9 @@ class TestUpdateWithMaxNodeTitleLengthCheck(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
 
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout.strip()
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -356,13 +356,12 @@ class TestUpdateWithMaxNodeTitleLengthCheck(WorkbenchTest):
         filtered_nids = list(set(nids))
         for nid in filtered_nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 create_config_file_path,
                 "--quick_delete_node",
                 configuration["host"] + "/node/" + nid,
             ]
-            subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             create_config_file_path,
@@ -371,6 +370,12 @@ class TestUpdateWithMaxNodeTitleLengthCheck(WorkbenchTest):
                 "assets",
                 "max_node_title_length_test",
                 "rollback.csv",
+            ),
+            os.path.join(
+                self.tests_dir,
+                "assets",
+                "max_node_title_length_test",
+                "rollback.yml",
             ),
             os.path.join(
                 self.temp_dir, "create_max_node_title_length.csv.preprocessed"
@@ -399,14 +404,13 @@ class TestUpdateWithMaxNodeTitleLengthCheck(WorkbenchTest):
         config_file_path = self.write_config_and_get_path(configuration)
 
         update_cmd = [
-            "./workbench",
             "--config",
             config_file_path,
             "--check",
         ]
 
-        check_output = subprocess.check_output(update_cmd, cwd=self.workbench_dir)
-        check_output = check_output.decode().strip()
+        proc = run_workbench(update_cmd, cwd=self.workbench_dir)
+        check_output = proc.stdout.strip()
         cleanup_paths(config_file_path)
 
         assert re.search(
@@ -437,15 +441,13 @@ class TestTypedRelationBadRelatorCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
+        cmd = ["--config", config_file_path, "--check"]
         try:
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(
                 "does not use the structure required for typed relation fields", output
             )
-        except subprocess.CalledProcessError as err:
-            pass
         finally:
             cleanup_paths(
                 config_file_path,
@@ -459,6 +461,13 @@ class TestTypedRelationBadRelatorCheck(WorkbenchTest):
                     "typed_relation_test",
                     "input_data",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "typed_relation_test",
+                    "input_data",
+                    "rollback.yml",
                 ),
             )
 
@@ -477,13 +486,11 @@ class TestTypedRelationBadUriCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
+        cmd = ["--config", config_file_path, "--check"]
         try:
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search("example.com", output)
-        except subprocess.CalledProcessError as err:
-            pass
         finally:
             cleanup_paths(
                 config_file_path,
@@ -495,6 +502,13 @@ class TestTypedRelationBadUriCheck(WorkbenchTest):
                     "typed_relation_test",
                     "input_data",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "typed_relation_test",
+                    "input_data",
+                    "rollback.yml",
                 ),
             )
 
@@ -514,10 +528,10 @@ class TestTypedRelationNewTypedRelationCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir)
+            output = proc.stdout.strip()
             assert re.search("new terms will be created as noted", output)
         finally:
             cleanup_paths(
@@ -530,6 +544,13 @@ class TestTypedRelationNewTypedRelationCheck(WorkbenchTest):
                     "typed_relation_test",
                     "input_data",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "typed_relation_test",
+                    "input_data",
+                    "rollback.yml",
                 ),
             )
 
@@ -549,13 +570,11 @@ class TestTypedRelationNoNamespaceCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
+        cmd = ["--config", config_file_path, "--check"]
         try:
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search("require a vocabulary namespace", output)
-        except subprocess.CalledProcessError as err:
-            pass
         finally:
             cleanup_paths(
                 config_file_path,
@@ -567,6 +586,13 @@ class TestTypedRelationNoNamespaceCheck(WorkbenchTest):
                     "typed_relation_test",
                     "input_data",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "typed_relation_test",
+                    "input_data",
+                    "rollback.yml",
                 ),
             )
 
@@ -588,16 +614,18 @@ class TestDelimiterCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir)
+            output = proc.stdout.strip()
             assert re.search("input data appear to be valid", output)
         finally:
             cleanup_paths(
                 config_file_path,
                 os.path.join(self.temp_dir, "metadata.tsv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata.tsv.preprocessed.hash"),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
 
@@ -615,13 +643,11 @@ class TestGeolocationCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
+        cmd = ["--config", config_file_path, "--check"]
         try:
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(r"\+43\.45-123\.17", output)
-        except subprocess.CalledProcessError as err:
-            pass
         finally:
             cleanup_paths(
                 config_file_path,
@@ -629,6 +655,8 @@ class TestGeolocationCheck(WorkbenchTest):
                 os.path.join(
                     self.temp_dir, "bad_geocoorindates_fail.csv.preprocessed.hash"
                 ),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
 
@@ -645,13 +673,11 @@ class TestHeaderColumnMismatchCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
+        cmd = ["--config", config_file_path, "--check"]
         try:
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
-            assert re.search("Row 2 of your CSV file does not", output)
-        except subprocess.CalledProcessError as err:
-            pass
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
+            assert re.search("has a problem on row 2. There is a mismatch between the number of columns in the header row and the number of columns in the data row.", output)
         finally:
             cleanup_paths(
                 config_file_path,
@@ -662,6 +688,12 @@ class TestHeaderColumnMismatchCheck(WorkbenchTest):
                     "assets",
                     "header_column_mismatch_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "header_column_mismatch_test",
+                    "rollback.yml",
                 ),
             )
 
@@ -684,10 +716,10 @@ class TestCreateWithFieldTemplatesCheck(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(
                 "all 3 rows in the CSV file have the same number of columns as there are headers .6.",
                 output,
@@ -697,6 +729,8 @@ class TestCreateWithFieldTemplatesCheck(WorkbenchTest):
                 config_file_path,
                 os.path.join(self.temp_dir, "metadata.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata.csv.preprocessed.hash"),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
 
@@ -720,13 +754,12 @@ class TestTaxonomies(WorkbenchTest):
         taxonomies_config_file_path = self.write_config_and_get_path(configuration)
 
         create_cmd = [
-            "./workbench",
             "--config",
             taxonomies_config_file_path,
         ]
 
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout
 
         # Write a file to the system's temp directory containing the node IDs of the
         # nodes created during this test so they can be deleted in tearDown().
@@ -757,7 +790,7 @@ class TestTaxonomies(WorkbenchTest):
                 auth=(configuration["username"], configuration["password"]),
                 verify=False,
             )
-            term_data = json.loads(get_tid_response.text)
+            term_data = get_tid_response.json()
             if len(term_data):
                 term_to_delete_tid = term_data[0]["tid"][0]["value"]
                 delete_term_url = (
@@ -774,13 +807,12 @@ class TestTaxonomies(WorkbenchTest):
 
         for nid in nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 taxonomies_config_file_path,
                 "--quick_delete_node",
                 configuration["host"] + "/node/" + nid,
             ]
-            subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             taxonomies_config_file_path,
@@ -794,7 +826,8 @@ class TestTaxonomies(WorkbenchTest):
             os.path.join(
                 self.temp_dir, "term_name_not_in_taxonomy.csv.preprocessed.hash"
             ),
-            os.path.join(self.test_dir, "assets", "taxonomies_test", "rollback.csv"),
+            os.path.join(self.tests_dir, "assets", "taxonomies_test", "rollback.csv"),
+            os.path.join(self.tests_dir, "assets", "taxonomies_test", "rollback.yml"),
         )
 
     def test_validate_term_names_exist(self, taxonomy_setup, workbench_user):
@@ -811,20 +844,23 @@ class TestTaxonomies(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
         cmd = [
-            "./workbench",
             "--config",
             config_file_path,
             "--check",
         ]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir)
+            output = proc.stdout.strip()
             assert re.search(
                 "term IDs/names in CSV file exist in their respective taxonomies",
                 output,
             )
         finally:
-            cleanup_paths(config_file_path)
+            cleanup_paths(
+                config_file_path,
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml"),
+            )
 
     def test_validate_term_name_does_not_exist(self, taxonomy_setup, workbench_user):
         configuration = {
@@ -840,22 +876,20 @@ class TestTaxonomies(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
         cmd = [
-            "./workbench",
             "--config",
             config_file_path,
             "--check",
         ]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            stdout = proc.stdout.strip()
             assert re.search('"XPosters"', str(stdout))
         finally:
-            cleanup_paths(config_file_path)
+            cleanup_paths(
+                config_file_path,
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
+            )
 
     def test_validate_term_id_does_not_exist(self, taxonomy_setup, workbench_user):
         configuration = {
@@ -871,22 +905,20 @@ class TestTaxonomies(WorkbenchTest):
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
         cmd = [
-            "./workbench",
             "--config",
             config_file_path,
             "--check",
         ]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
         try:
-            assert re.search("1000000", str(stdout))
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
+            assert re.search("1000000", output)
         finally:
-            cleanup_paths(config_file_path)
+            cleanup_paths(
+                config_file_path,
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
+            )
 
 
 class TestParentsPrecedeChildren(WorkbenchTest):
@@ -903,16 +935,18 @@ class TestParentsPrecedeChildren(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir)
+            output = proc.stdout.strip()
             assert re.search("Configuration and input data appear to be valid", output)
         finally:
             cleanup_paths(
                 config_file_path,
                 os.path.join(self.temp_dir, "good.csv.preprocessed"),
                 os.path.join(self.temp_dir, "good.csv.preprocessed.hash"),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
     def test_bad_csv(self, workbench_user):
@@ -926,21 +960,18 @@ class TestParentsPrecedeChildren(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
+        cmd = ["--config", config_file_path, "--check"]
         try:
-            assert re.search('"c2p2" must come after', str(stdout))
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
+            assert re.search('"c2p2" must come after', output)
         finally:
             cleanup_paths(
                 config_file_path,
                 os.path.join(self.temp_dir, "bad.csv.preprocessed"),
                 os.path.join(self.temp_dir, "bad.csv.preprocessed.hash"),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
 
@@ -959,14 +990,7 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
+        cmd = ["--config", config_file_path, "--check"]
         log_file_path = os.path.join(
             self.tests_dir,
             "assets",
@@ -974,9 +998,11 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
             "allow_missing_files_false.log",
         )
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(
                 'identified in CSV "file" column for row with ID "03" not found',
-                str(stdout),
+                output,
             )
 
             with open(log_file_path) as log_file_false:
@@ -988,6 +1014,8 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
                 log_file_path,
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed.hash"),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
     def test_true(self, workbench_user):
@@ -1003,9 +1031,7 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
         log_file_path = os.path.join(
             self.tests_dir,
             "assets",
@@ -1013,6 +1039,8 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
             "allow_missing_files_true.log",
         )
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(
                 'Warning: "allow_missing_files" configuration setting is set to "true", and CSV "file" column values',
                 output,
@@ -1030,6 +1058,8 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
                 log_file_path,
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed.hash"),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
     def test_false_with_soft_checks(self, workbench_user):
@@ -1045,9 +1075,7 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
         log_file_path = os.path.join(
             self.tests_dir,
             "assets",
@@ -1055,6 +1083,8 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
             "allow_missing_files_false_with_soft_checks.log",
         )
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(
                 'Warning: "perform_soft_checks" is enabled so you need to review your log for errors despite the "OK" reports above.',
                 output,
@@ -1078,6 +1108,8 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
                 log_file_path,
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed.hash"),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
 
@@ -1097,14 +1129,7 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
+        cmd = ["--config", config_file_path, "--check"]
         log_file_path = os.path.join(
             self.tests_dir,
             "assets",
@@ -1112,9 +1137,11 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
             "additional_files_allow_missing_files_false.log",
         )
         try:
+            proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+            output = proc.stdout.strip()
             assert re.search(
                 'Additional file "https://islandora.io/xxxtttuuu.jpg" in CSV column "tn" in row with ID 005 not found',
-                str(stdout),
+                output,
             )
 
             with open(log_file_path) as log_file_false:
@@ -1139,6 +1166,8 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
                     self.temp_dir,
                     "metadata_additional_files_check.csv.preprocessed.hash",
                 ),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
     def test_true(self, workbench_user):
@@ -1155,9 +1184,9 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         log_file_path = os.path.join(
             self.tests_dir,
             "assets",
@@ -1193,6 +1222,8 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
                     self.temp_dir,
                     "metadata_additional_files_check.csv.preprocessed.hash",
                 ),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
     def test_false_with_soft_checks(self, workbench_user):
@@ -1209,9 +1240,9 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
         assert re.search(
             'Warning: "perform_soft_checks" is enabled so you need to review your log for errors despite the "OK" reports above.',
             output,
@@ -1247,6 +1278,8 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
                     self.temp_dir,
                     "metadata_additional_files_check.csv.preprocessed.hash",
                 ),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
 
@@ -1275,12 +1308,11 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
             "add_media_create_nodes.log",
         )
         create_cmd = [
-            "./workbench",
             "--config",
             create_config_file_path,
         ]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout.strip()
         nids = collect_nids_from_create_output(create_output)
 
         add_media_csv_template_file_path = os.path.join(
@@ -1316,13 +1348,12 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
         # After the test runs, we clean up any nodes we created.
         for nid in nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 create_config_file_path,
                 "--quick_delete_node",
                 configuration["host"] + "/node/" + nid,
             ]
-            subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             create_config_file_path,
@@ -1332,6 +1363,12 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
                 "assets",
                 "allow_missing_files_test",
                 "rollback.csv",
+            ),
+            os.path.join(
+                self.tests_dir,
+                "assets",
+                "allow_missing_files_test",
+                "rollback.yml",
             ),
             os.path.join(self.temp_dir, "add_media_create_nodes.csv.preprocessed"),
             os.path.join(self.temp_dir, "add_media_create_nodes.csv.preprocessed.hash"),
@@ -1356,15 +1393,9 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
-
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+        output = proc.stdout.strip()
         log_file_path = os.path.join(
             self.tests_dir,
             "assets",
@@ -1373,18 +1404,18 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
         )
         try:
             assert re.search(
-                r'File ".*missing_transcript.txt" identified in CSV "file" column for row with ID .* not found',
-                str(stdout),
+                r'File ".*missing_transcript.txt" identified in CSV "file" column for row \(\d+\) with ID .* not found',
+                output,
             )
 
             with open(log_file_path) as log_file_false:
                 log_data_false = log_file_false.read()
 
             assert re.search(
-                'CSV row with ID .* contains an empty "file" value', log_data_false
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_false
             )
             assert re.search(
-                'File ".*missing_transcript.txt" identified in CSV "file" column for row with ID .* not found',
+                r'File ".*missing_transcript.txt" identified in CSV "file" column for row \(\d+\) with ID .* not found',
                 log_data_false,
             )
         finally:
@@ -1413,9 +1444,9 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
 
         log_file_path = os.path.join(
             self.tests_dir,
@@ -1432,9 +1463,9 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
             with open(log_file_path) as log_file_true:
                 log_data_true = log_file_true.read()
             assert re.search(
-                'CSV row with ID .* contains an empty "file" value', log_data_true
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_true
             )
-            assert re.search("INFO - .*no problems found", log_data_true)
+            assert re.search(r"INFO - .*no problems found", log_data_true)
         finally:
             preprocessed_path = os.path.join(
                 self.temp_dir, setup_nodes["add_media_csv_file_path"] + ".preprocessed"
@@ -1461,9 +1492,9 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
 
         log_file_path = os.path.join(
             self.tests_dir,
@@ -1483,15 +1514,15 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
                     log_file_false_with_soft_checks.read()
                 )
             assert re.search(
-                'CSV row with ID .* contains an empty "file" value',
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value',
                 log_file_false_with_soft_checks_data,
             )
             assert re.search(
-                'File ".*missing_transcript.txt" identified in CSV "file" column for row with ID .* not found',
+                r'File ".*missing_transcript.txt" identified in CSV "file" column for row \(\d+\) with ID .* not found',
                 log_file_false_with_soft_checks_data,
             )
             assert re.search(
-                "INFO - .*no problems found", log_file_false_with_soft_checks_data
+                r"INFO - .*no problems found", log_file_false_with_soft_checks_data
             )
         finally:
             preprocessed_path = os.path.join(
@@ -1533,12 +1564,11 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
         )
 
         create_cmd = [
-            "./workbench",
             "--config",
             create_config_file_path,
         ]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_proc = run_workbench(create_cmd, cwd=self.workbench_dir, check=False)
+        create_output = create_proc.stdout.strip()
 
         nids = collect_nids_from_create_output(create_output)
 
@@ -1578,13 +1608,12 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
         # Delete the nodes created in setUp.
         for nid in nids:
             quick_delete_cmd = [
-                "./workbench",
                 "--config",
                 create_config_file_path,
                 "--quick_delete_node",
                 configuration["host"] + "/node/" + nid,
             ]
-            subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+            run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
         cleanup_paths(
             create_config_file_path,
@@ -1602,6 +1631,12 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
                 "allow_missing_files_test",
                 "rollback.csv",
             ),
+            os.path.join(
+                self.tests_dir,
+                "assets",
+                "allow_missing_files_test",
+                "rollback.yml",
+            )
         )
 
     def test_false(self, setup_nodes, workbench_user):
@@ -1621,14 +1656,9 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            cwd=self.workbench_dir,
-        )
-        stdout, stderr = proc.communicate()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
+        output = proc.stdout.strip()
 
         log_file_path = os.path.join(
             self.tests_dir,
@@ -1639,21 +1669,21 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
 
         try:
             assert re.search(
-                'Additional file "add_media_transcript_x.txt" in CSV column "transcript" in row with ID .* not found',
-                str(stdout),
+                r'Additional file "add_media_transcript_x.txt" in CSV column "transcript" in row \(\d+\) with ID .* not found',
+                output,
             )
 
             with open(log_file_path) as log_file_false:
                 log_data_false = log_file_false.read()
             assert re.search(
-                'CSV row with ID .* contains an empty "file" value', log_data_false
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_false
             )
             assert re.search(
-                'CSV row with ID .* contains an empty value in its "preservation" column',
+                r'CSV row \(\d+\) with ID .* contains an empty value in its "preservation" column',
                 log_data_false,
             )
             assert re.search(
-                'Additional file "add_media_transcript_x.txt" in CSV column "transcript" in row with ID .* not found',
+                r'Additional file "add_media_transcript_x.txt" in CSV column "transcript" in row \(\d+\) with ID .* not found',
                 log_data_false,
             )
         finally:
@@ -1687,9 +1717,9 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
 
         log_file_path = os.path.join(
             self.tests_dir,
@@ -1706,10 +1736,10 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
             with open(log_file_path) as log_file_true:
                 log_data_true = log_file_true.read()
             assert re.search(
-                'CSV row with ID .* contains an empty "file" value', log_data_true
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_true
             )
             assert re.search(
-                'CSV row with ID .* contains an empty value in its "preservation" column',
+                r'CSV row \(\d+\) with ID .* contains an empty value in its "preservation" column',
                 log_data_true,
             )
             assert re.search("INFO - .*no problems found", log_data_true)
@@ -1744,9 +1774,9 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
 
         log_file_path = os.path.join(
             self.tests_dir,
@@ -1766,15 +1796,15 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
                     log_file_false_with_soft_checks.read()
                 )
             assert re.search(
-                'CSV row with ID .* contains an empty "file" value',
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value',
                 log_file_false_with_soft_checks_data,
             )
             assert re.search(
-                'CSV row with ID .* contains an empty value in its "preservation" column',
+                r'CSV row \(\d+\) with ID .* contains an empty value in its "preservation" column',
                 log_file_false_with_soft_checks_data,
             )
             assert re.search(
-                'Additional file "add_media_transcript_x.txt" in CSV column "transcript" in row with ID .* not found',
+                r'Additional file "add_media_transcript_x.txt" in CSV column "transcript" in row \(\d+\) with ID .* not found',
                 log_file_false_with_soft_checks_data,
             )
             assert re.search(
@@ -1811,9 +1841,9 @@ class TestCommentedCsvs(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path_1 = self.write_config_and_get_path(configuration)
-        cmd = ["./workbench", "--config", config_file_path_1, "--check"]
-        output = subprocess.check_output(cmd)
-        output = output.decode().strip()
+        cmd = ["--config", config_file_path_1, "--check"]
+        proc = run_workbench(cmd, cwd=self.workbench_dir)
+        output = proc.stdout.strip()
 
         temp_bundle = None
         config_file_path_2 = ""
@@ -1824,9 +1854,9 @@ class TestCommentedCsvs(WorkbenchTest):
 
             configuration["input_csv"] = "test_excel_file_commented_row.xlsx"
             config_file_path_2 = self.write_config_and_get_path(configuration)
-            cmd = ["./workbench", "--config", config_file_path_2, "--check"]
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
+            cmd = ["--config", config_file_path_2, "--check"]
+            proc = run_workbench(cmd, cwd=self.workbench_dir)
+            output = proc.stdout.strip()
             assert re.search("all 4 rows in the CSV file", output)
 
             configuration["input_csv"] = (
@@ -1838,9 +1868,9 @@ class TestCommentedCsvs(WorkbenchTest):
             temp_bundle = os.environ.get("REQUESTS_CA_BUNDLE", None)
             if temp_bundle is not None:
                 os.environ["REQUESTS_CA_BUNDLE"] = ""
-            cmd = ["./workbench", "--config", config_file_path_3, "--check"]
-            output = subprocess.check_output(cmd, cwd=self.workbench_dir)
-            output = output.decode().strip()
+            cmd = ["--config", config_file_path_3, "--check"]
+            proc = run_workbench(cmd, cwd=self.workbench_dir)
+            output = proc.stdout.strip()
             assert re.search("all 5 rows in the CSV file", output)
         finally:
             if temp_bundle is not None:
@@ -1860,6 +1890,8 @@ class TestCommentedCsvs(WorkbenchTest):
                     "commented_csvs_test",
                     "google_sheet.csv",
                 ),
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )
 
 
@@ -1888,8 +1920,8 @@ class TestCsvRowFilters(WorkbenchTest):
             self.temp_dir, "csv_row_filters_test.csv.preprocessed"
         )
 
-        cmd = ["./workbench", "--config", config_file_path, "--check"]
-        subprocess.check_output(cmd, cwd=self.workbench_dir)
+        cmd = ["--config", config_file_path, "--check"]
+        run_workbench(cmd, cwd=self.workbench_dir)
 
         with open(preprocessed_csv_file_path, "r") as file:
             csv_rows = file.readlines()
@@ -1909,4 +1941,6 @@ class TestCsvRowFilters(WorkbenchTest):
                 preprocessed_csv_file_path,
                 f"{preprocessed_csv_file_path}.hash",
                 config_file_path,
+                os.path.join(configuration["input_dir"], "rollback.csv"),
+                os.path.join(configuration["input_dir"], "rollback.yml")
             )

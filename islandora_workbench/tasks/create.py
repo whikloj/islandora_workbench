@@ -12,7 +12,7 @@ from islandora_workbench.checks.validation import validate_url_aliases_action, v
     validate_typed_relation_field_value_action, validate_numeric_field_action, validate_weight_value, \
     validate_media_track_value, validate_required_fields_have_values_action, validate_input_dir, \
     validate_entity_reference_view_endpoints, validate_media_use_tid, validate_media_use_tids_in_csv_action, \
-    validate_media_use_tid_in_additional_files_setting
+    validate_media_use_tid_in_additional_files_setting, validate_edtf_date
 from islandora_workbench.data_io.csv.csv_process import apply_csv_value_templates, preprocessor_scripts_csv_row
 from islandora_workbench.data_io.output_csv import OutputCSVWriter
 from islandora_workbench.data_io.rollback import RollbackMgr
@@ -130,31 +130,31 @@ class CreateTask(Task):
             csv_to_node_id_map_path = self.ctx["config"]["csv_id_to_node_id_map_path"]
             current_host = self.ctx["config"]["host"]
 
-            with self.ctx["node_map"].get_all_hosts() as unique_hosts:
-                if len(unique_hosts) > 0:
-                    unique_host_values = list(unique_hosts)
-                    # TODO: should this be removing any blank value or just the first?
-                    if "" in unique_host_values:
-                        unique_host_values.remove("")
-                    if current_host in unique_host_values:
-                        unique_host_values.remove(current_host)
-                    list_of_hosts = ", ".join(unique_host_values).strip()
-                    if len(unique_host_values) > 0:
-                        multiple_hosts_in_map_log_message = (
-                            'There are values for the "host" column in the CSV ID to node ID map '
-                            + f'at "{csv_to_node_id_map_path}" other than "" (empty) and your currently configured host ("{current_host}"). '
-                            + f"Those extra hosts are {list_of_hosts}. Please see https://mjordan.github.io/islandora_workbench_docs/csv_id_to_node_id_map/"
-                            + " for advice on what to do."
-                        )
-                        multiple_hosts_in_map_console_message = (
-                            'There are values for the "host" column in the CSV ID to node ID map '
-                            + f'at "{csv_to_node_id_map_path}" other than your current "host" configuration setting. Please see your workbench log for more information.'
-                        )
-                        self.ctx["log"].warning(multiple_hosts_in_map_console_message, log_message=multiple_hosts_in_map_log_message)
-                    else:
-                        self.ctx["log"].info(
-                            'No unexpected values in the CSV ID to node ID map\'s "host" column.'
-                        )
+            unique_hosts = self.ctx["node_map"].get_all_hosts()
+            if len(unique_hosts) > 0:
+                unique_host_values = list(unique_hosts)
+                # TODO: should this be removing any blank value or just the first?
+                if "" in unique_host_values:
+                    unique_host_values.remove("")
+                if current_host in unique_host_values:
+                    unique_host_values.remove(current_host)
+                list_of_hosts = ", ".join(unique_host_values).strip()
+                if len(unique_host_values) > 0:
+                    multiple_hosts_in_map_log_message = (
+                        'There are values for the "host" column in the CSV ID to node ID map '
+                        + f'at "{csv_to_node_id_map_path}" other than "" (empty) and your currently configured host ("{current_host}"). '
+                        + f"Those extra hosts are {list_of_hosts}. Please see https://mjordan.github.io/islandora_workbench_docs/csv_id_to_node_id_map/"
+                        + " for advice on what to do."
+                    )
+                    multiple_hosts_in_map_console_message = (
+                        'There are values for the "host" column in the CSV ID to node ID map '
+                        + f'at "{csv_to_node_id_map_path}" other than your current "host" configuration setting. Please see your workbench log for more information.'
+                    )
+                    self.ctx["log"].warning(multiple_hosts_in_map_console_message, log_message=multiple_hosts_in_map_log_message)
+                else:
+                    self.ctx["log"].info(
+                        'No unexpected values in the CSV ID to node ID map\'s "host" column.'
+                    )
 
         csv_column_headers = self.ctx["csv"].field_names
 
@@ -368,6 +368,10 @@ class CreateTask(Task):
                 self.ctx["log"].error(message)
                 raise WorkbenchValidationException(message)
 
+        self.testing_flags["new_terms_created"] = False
+        self.testing_flags["missing_additional_files"] = False
+        self.testing_flags["missing_files"] = False
+
 
     def row_checks(self, row: Union[dict, str], row_number: int):
         """Check the current row for any issues."""
@@ -407,7 +411,7 @@ class CreateTask(Task):
 
         if not self.ctx["config"]["nodes_only"]:
             try:
-                validate_media_use_tids_in_csv_action(self.ctx["config"], row)
+                validate_media_use_tids_in_csv_action(self.ctx, row)
             except WorkbenchValidationException as e:
                 self.ctx["log"].error(str(e), log_only=True)
                 row_level_errors.append(str(e))
@@ -421,14 +425,17 @@ class CreateTask(Task):
                         message = ("CSV row with ID " + row[
                             self.ctx["config"]["id_field"]] + ' contains an empty "file" value.')
                         self.ctx["log"].warning(message)
-                    if not check_file_exists(self.ctx, file_name):
+                    elif not check_file_exists(self.ctx, file_name):
                         prefix = "Remote file" if file_name.lower().startswith("http") else "Local file"
                         message = (f'{prefix} "{file_name}" identified in CSV "file" column for row with ID "' +
-                                   row_id + '" not found.')
-                        if self.ctx["config"]["allow_missing_files"] is False:
-                            self.ctx["log"].error(message)
+                                   row_id + '" not found or not accessible.')
+                        self.testing_flags["missing_files"] = True
+                        if not self.ctx["config"]["allow_missing_files"]:
+                            self.ctx["log"].error(message, log_only=True)
                             if not self.ctx["config"]["perform_soft_checks"]:
                                 row_level_errors.append(message)
+                        else:
+                            self.ctx["log"].warning(message)
                     elif "checksum" in row and file_name.lower().startswith("http"):
                         # If the file is local and does exist, we can check the checksum
                         hash_from_local = get_file_hash_from_local(file_name, self.ctx["config"]["fixity_algorithm"])
@@ -447,7 +454,7 @@ class CreateTask(Task):
                                 f'Could not calculate local {self.ctx["config"]["fixity_algorithm"]} checksum for file "{file_name}".',
                             )
 
-                if "additional_files" in self.config_keys and len(self.ctx["config"]["additional_files"]) > 0:
+                if "additional_files" in self.config_keys and len(self.field_configs["additional_files"]) > 0:
                     # Check existence of files named in columns identified as 'additional_files' columns.
                     missing_additional_files = False
                     for additional_file_field in self.field_configs["additional_files"].keys():
@@ -457,24 +464,19 @@ class CreateTask(Task):
                                 "id_field"]] + ' contains an empty value in its "' + additional_file_field + '" column.')
                             self.ctx["log"].warning(message)
                             row_level_warnings.append(message)
-                        if not check_file_exists(self.ctx, additional_file_value):
+                        elif not check_file_exists(self.ctx, additional_file_value):
                             missing_additional_files = True
                             message = ('Additional file "' + additional_file_value
                                        + '" in CSV column "' + additional_file_field + '" in row with ID ' +
                                        row[self.ctx["config"][
                                            "id_field"]] + " not found or not accessible.")
                             self.ctx["log"].error(message)
+                            self.testing_flags["missing_additional_files"] = True
                             if self.ctx["config"]["allow_missing_files"] is False:
                                 row_level_errors.append(message)
 
 
-                    if missing_additional_files is True:
-                        if self.ctx["config"]["allow_missing_files"] is True:
-                            message = '"allow_missing_files" configuration setting is set to "true", and "additional_files" CSV columns containing missing files were detected.'
-                            self.ctx["log"].warning(message + " Details are logged above.")
-                    else:
-                        message = 'OK, files named in "additional_files" CSV columns are all present.'
-                        self.ctx["log"].info(message)
+
             else:  # Either "paged_content_from_directories" or "paged_content_from_directories_parents_exist" is True.
                 if "file" in row:
                     file_name = row["file"].strip()
@@ -606,20 +608,30 @@ class CreateTask(Task):
                     self.ctx["log"].error(str(e), log_only=True)
                     row_level_errors.append(str(e))
 
+        if "created" in row and row["created"].strip() != "":
+            try:
+                validate_node_created_date_action(self.ctx["config"], row, "created")
+            except WorkbenchValidationException as e:
+                self.ctx["log"].error(str(e), log_only=True)
+                row_level_errors.append(str(e))
+
         # Validate dates in any other fields that are of type 'edtf'.
         for field_name in self.field_types["edtf"]:
             if field_name in row and row[field_name].strip() != "":
-                try:
-                    validate_node_created_date_action(self.ctx["config"], row, field_name)
-                except WorkbenchValidationException as e:
-                    self.ctx["log"].error(str(e), log_only=True)
-                    row_level_errors.append(str(e))
+                values = row[field_name].split(self.ctx["config"]["subdelimiter"])
+                for value in values:
+                    if not validate_edtf_date(value):
+                        message = f'CSV field "{field_name}" in record ({row_number}) with ID {row_id} contains a value ({value}) that is not a valid EDTF date.'
+                        self.ctx["log"].error(message, log_only=True)
+                        row_level_errors.append(message)
 
         # Taxonomy term references
         for field_name in self.field_types["taxonomy_term_reference"]:
             if field_name in row and row[field_name].strip() != "" and "vocabularies" in self.field_configs["entity_field_definitions"][field_name]:
                 try:
-                    validate_taxonomy_reference_value_action(self.ctx, self.field_configs["entity_field_definitions"], field_name, row[field_name], row_number)
+                    new_terms = validate_taxonomy_reference_value_action(self.ctx, self.field_configs["entity_field_definitions"], field_name, row[field_name], row_number)
+                    if new_terms:
+                        self.testing_flags["new_terms_created"] = True
                 except WorkbenchValidationException as e:
                     self.ctx["log"].warning(str(e), log_only=True)
                     row_level_warnings.append(str(e))
@@ -669,13 +681,15 @@ class CreateTask(Task):
         for field_name in self.field_types["typed_relation"]:
             if field_name in row and row[field_name].strip() != "":
                 try:
-                    validate_typed_relation_field_value_action(
+                    new_terms = validate_typed_relation_field_value_action(
                         self.ctx,
                         self.field_configs["entity_field_definitions"],
                         field_name,
                         row[field_name],
                         row_number
                     )
+                    if new_terms:
+                        self.testing_flags["new_terms_created"] = True
                 except WorkbenchValidationException as e:
                     self.ctx["log"].error(str(e), log_only=True)
                     row_level_errors.append(str(e))
@@ -684,7 +698,7 @@ class CreateTask(Task):
         for field_name, is_decimal in self.field_types["numeric_fields"].items():
             if field_name in row and row[field_name].strip() != "":
                 try:
-                    validate_numeric_field_action(self.ctx["config"], field_name, row[field_name], is_decimal)
+                    validate_numeric_field_action(self.ctx["config"], row[field_name], field_name, is_decimal)
                 except WorkbenchValidationException as e:
                     self.ctx["log"].error(str(e), log_only=True)
                     row_level_errors.append(str(e))
@@ -741,7 +755,8 @@ class CreateTask(Task):
             self.ctx["log"].error(f"Row {row_number} has validation errors:", print_only=True)
             for error in row_level_errors:
                 self.ctx["log"].error(error, print_only=True)
-            raise WorkbenchValidationException(f"Row {row_number} has validation errors")
+            if not self.ctx["config"]["perform_soft_checks"]:
+                raise WorkbenchValidationException(f"Row {row_number} has validation errors")
         if len(row_level_warnings) > 0:
             self.ctx["log"].warning(f"Row {row_number} has validation warnings:", print_only=True)
             for warning in row_level_warnings:
@@ -749,6 +764,40 @@ class CreateTask(Task):
         else:
             self.ctx["log"].info(f"Row {row_number} passed validation checks.", print_only=True)
 
+    def finish_checks(self):
+        if self.testing_flags["new_terms_created"] and self.ctx["config"]["allow_adding_terms"]:
+            if self.ctx["config"]["validate_terms_exist"]:
+                message = "OK, term IDs/names in CSV file exist in their respective taxonomies"
+                if self.ctx["config"]["log_term_creation"]:
+                    message += " (new terms will be created as noted in the Workbench log)."
+                else:
+                    message += ' (new terms will be created but not noted in the Workbench log since "log_term_creation" is set to false).'
+
+            else:
+                if self.ctx["config"]["log_term_creation"]:
+                    message = "Skipping check for existence of terms (new terms will be created as noted in the Workbench log)."
+                else:
+                    message = 'Skipping check for existence of terms (note: terms will be created but not noted in the Workbench log - "log_term_creation" is set to false).'
+            self.ctx["log"].info(message)
+        else:
+            self.ctx["log"].info("OK, term IDs/names in CSV file exist in their respective taxonomies.")
+
+        if len(self.field_configs["additional_files"]) > 0:
+            if self.testing_flags["missing_additional_files"]:
+                if self.ctx["config"]["allow_missing_files"] is True:
+                    message = '"allow_missing_files" configuration setting is set to "true", and "additional_files" CSV columns containing missing files were detected.'
+                    self.ctx["log"].warning(message + " Details are logged above.")
+            else:
+                message = 'OK, files named in "additional_files" CSV columns are all present.'
+                self.ctx["log"].info(message)
+
+        if self.testing_flags["missing_files"]:
+            if self.ctx["config"]["allow_missing_files"] is True:
+                message = '"allow_missing_files" configuration setting is set to "true", and CSV "file" column values containing missing files were detected.'
+                self.ctx["log"].warning(message + " Details are logged above.", print_only=True)
+        else:
+            message = 'OK, files named in "file" CSV columns are all present.'
+            self.ctx["log"].info(message)
 
     def general_process(self):
         # Prepare for the create task (e.g., validate input, set up environment)

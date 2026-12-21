@@ -281,13 +281,7 @@ def validate_typed_relation_field_value_action(
             continue
         if not re.match("^[0-9a-zA-Z]+:[0-9a-zA-Z]+:.+$", field_value.strip()):
             message = (
-                'Value in field "'
-                + csv_field_name
-                + '" in row with ID '
-                + row_id
-                + " ("
-                + field_value
-                + ") does not use the structure required for typed relation fields."
+                f'Value in field "{csv_field_name}" in row with ID {row_id} ({field_value}) does not use the structure required for typed relation fields.'
             )
             raise WorkbenchValidationException(message)
 
@@ -299,13 +293,7 @@ def validate_typed_relation_field_value_action(
         )
         if relator_string not in field_definitions[csv_field_name]["typed_relations"]:
             message = (
-                'Value in field "'
-                + csv_field_name
-                + '" in row with ID '
-                + row_id
-                + " contains a relator ("
-                + relator_string
-                + ") that is not configured for that field."
+                f'Value in field "{csv_field_name}" in row with ID {row_id} contains a relator ({relator_string}) that is not configured for that field.'
             )
             raise WorkbenchValidationException(message)
         try:
@@ -331,21 +319,20 @@ def validate_typed_relation_field_value_action(
             raise WorkbenchValidationException(message)
     return new_terms_present
 
-def validate_numeric_field_action(config: dict, row: dict, field_name: str, is_decimal: bool) -> None:
+def validate_numeric_field_action(config: dict, field_value: Union[str, float, int], field_name: str, is_decimal: bool) -> None:
     """Validate that the value(s) in 'field_name' are valid numeric fields.
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
-    :param row: dict - The row from the CSV file.
+    :param field_value: str, float, or int - The value(s) to validate.
     :param field_name: str - The name of the CSV field to validate.
     :param is_decimal: bool - Whether or not the field is a decimal number.
 
     :raise WorkbenchValidationException: If the field is not a valid numeric field.
     """
-    delimited_field_values = row[field_name].split(config["subdelimiter"])
-    for field_value in delimited_field_values:
-        if len(field_value.strip()):
-            if not value_is_numeric(field_value.strip()):
-                message = ('Value in field "' + field_name + '" in row with ID ' + row[
-                    config["id_field"]] + " (" + field_value + ") is not a valid " + "decimal" if is_decimal else "integer" + " value.")
+    delimited_field_values = field_value.split(config["subdelimiter"])
+    for field_value_part in delimited_field_values:
+        if len(field_value_part.strip()):
+            if not value_is_numeric(field_value_part.strip()):
+                message = ('Value in field "' + field_name + f'" ({field_value}) is not a valid ' + "decimal" if is_decimal else "integer" + " value.")
                 raise WorkbenchValidationException(message)
 
 
@@ -2136,8 +2123,8 @@ def validate_input_dir(config: dict) -> None:
 def validate_entity_reference_view_endpoints(ctx: dict, csv_column_headers: list) -> None:
     """Validate that the entity reference view endpoints specified in the configuration are accessible and that the corresponding CSV columns exist."""
     # Check the configuration that is necessary for enabling use of term names in Entity Reference Views fields.
-    for entity_reference_view_field_name, entity_reference_view_endpoint in ctx["config"][
-        "entity_reference_view_endpoints"].items():
+    for entity_reference_view_field_name, entity_reference_view_endpoint in ctx["config"].get(
+        "entity_reference_view_endpoints",{}).items():
         if entity_reference_view_field_name not in csv_column_headers:
             message = f'CSV column {entity_reference_view_field_name} identified in "entity_reference_view_endpoints" is not in your CSV file.'
             ctx["log"].error(message)
