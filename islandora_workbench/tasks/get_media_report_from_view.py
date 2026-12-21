@@ -56,8 +56,7 @@ class GetMediaReportFromViewTask(GetDataFromViewTask):
         message = "CSV file is available at " + csv_file_path + "."
         self.ctx["log"].info(message)
 
-
-    def _prepare_row_from_view(self, page_number: int , view_parameters: str, seen: list) -> Generator[dict]:
+    def _prepare_row_from_view(self, page_number: int , view_parameters: str, seen: list) -> Generator[dict, None, None]:
         url = f'{self.ctx["config"]["host"]}/{self.ctx["config"]["view_path"].lstrip("/")}?page={page_number}&{view_parameters}'
         # Seed the first page of node IDs.
         response = issue_request(self.ctx, "GET", url)
