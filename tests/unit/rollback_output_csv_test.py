@@ -10,6 +10,7 @@ import csv
 import datetime
 import json
 import os
+import shutil
 import sys
 import tempfile
 from unittest import mock
@@ -63,11 +64,11 @@ def base_config(tmp_dir: str, **overrides) -> dict:
 
 @pytest.fixture
 def setup():
-    temp = tempfile.TemporaryDirectory(suffix="_rollback_tests", delete=False)
+    temp = tempfile.mkdtemp(suffix="_rollback_tests")
 
     ctx = {
         "log": TestReporter(),
-        "config": base_config(temp.name),
+        "config": base_config(temp),
         "EXECUTION_START_TIME": FIXED_START_TIME,
     }
 
@@ -75,13 +76,14 @@ def setup():
     env_patcher = mock.patch.dict(os.environ, {}, clear=False)
     env_patcher.start()
     context = {
-        "tmp_dir": temp.name,
+        "tmp_dir": temp,
         "ctx": ctx
     }
     yield context
     env_patcher.stop()
     os.environ.pop("ISLANDORA_WORKBENCH_SECONDARY_TASKS", None)
-    temp.cleanup()
+    if os.path.exists(temp):
+        shutil.rmtree(temp)
 
 def read(path: str) -> str:
     with open(path, encoding="utf-8", newline="") as f:
