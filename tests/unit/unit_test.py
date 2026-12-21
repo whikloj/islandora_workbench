@@ -632,7 +632,7 @@ class TestGetCsvFromExcel:
 
 
     def test_get_csv_from_excel(self, setup):
-        csv_cache.get_csv_from_excel(self.ctx["config"])
+        csv_cache.get_csv_from_excel(self.ctx)
         csv_data_fh = open(self.csv_file_path, "r")
         csv_data = csv_data_fh.readlines()
         csv_data_fh.close()
