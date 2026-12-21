@@ -261,7 +261,7 @@ class CreateTermsTask(Task):
                 yield row
 
 
-    def reorder_rows(self) -> Generator[dict]:
+    def reorder_rows(self) -> Generator[dict, None, None]:
         """We didn't reorder the rows when preprocessing the CSV, so now we have to."""
         ids = []
         parents = []
