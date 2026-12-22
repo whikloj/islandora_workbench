@@ -41,17 +41,17 @@ def file_is_utf8(file_path: str) -> bool:
         except UnicodeDecodeError:
             return False
 
-def execute_subprocess_script(config: dict, path_to_script: str,  **kwargs) -> tuple:
+def execute_subprocess_script(config: dict, path_to_script: str, *args) -> tuple:
     """Generalized function to execute a subprocess script with the given configuration and parameters.
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
     :param path_to_script: str - The absolute path to the script to execute.
-    :param kwargs: dict - Additional keyword arguments to pass to the script.
+    :param args: tuple - Additional arguments to pass to the script.
     :return: tuple - The output of the script (stdout) and the script's return code.
     """
     subdelimiter = config["subdelimiter"]
     *interpreter, script = path_to_script.split(" ")
     cmd = subprocess.Popen(
-        [*interpreter, script, subdelimiter, *list(kwargs)], stdout=subprocess.PIPE, )
+        [*interpreter, script, subdelimiter, *list(args)], stdout=subprocess.PIPE, )
     result, stderrdata = cmd.communicate()
     result = result.decode().strip()
 

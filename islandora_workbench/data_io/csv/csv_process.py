@@ -596,9 +596,9 @@ def preprocessor_scripts_field_data(config, field_value: str, path_to_script: st
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
     :param field_value: str - The field value to preprocess. Can be ''.
     :param path_to_script: str - The absolute path to the preprocessor script.
-    :return: tuple - The output of the script (stdout) and the script's return code.
+    :return: tuple(str, int) - The output of the script (stdout) and the script's return code.
     """
-    return execute_subprocess_script(config, path_to_script, field_value=field_value)
+    return execute_subprocess_script(config, path_to_script, field_value)
 
 
 def replace_field_labels_with_names(config: dict, csv_headers: list) -> list:

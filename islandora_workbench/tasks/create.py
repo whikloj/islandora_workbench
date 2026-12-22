@@ -1384,7 +1384,7 @@ class CreateTask(Task):
                         csv_row_to_apply_to_paged_children[
                             csv_field
                         ] = preprocessor_scripts_csv_row(
-                            self.ctx["config"],
+                            self.ctx,
                             csv_row_to_apply_to_paged_children,
                             csv_field,
                             self.ctx["config"]["preprocessors"][csv_field],
@@ -1413,7 +1413,7 @@ class CreateTask(Task):
                 paged_model_tid = str(self.ctx["config"]["paged_content_page_model_tid"]).strip()
                 if not value_is_numeric(paged_model_tid) and paged_model_tid.startswith("http"):
                     paged_content_model_tid = get_term_id_from_uri(
-                        self.ctx["config"], paged_model_tid
+                        self.ctx, paged_model_tid
                     )
                 else:
                     paged_content_model_tid = paged_model_tid
@@ -1429,7 +1429,7 @@ class CreateTask(Task):
                     page_viewer_override_tid = paged_viewer_override
                 else:
                     page_viewer_override_tid_info = get_all_representations_of_term(
-                        self.ctx["config"],
+                        self.ctx,
                         vocab_id="islandora_display",
                         uri=paged_viewer_override,
                     )
@@ -1480,21 +1480,21 @@ class CreateTask(Task):
                         self.field_configs["entity_field_definitions"][inherited_field]["field_type"]
                     )
                     node_json = field.create(
-                        self.ctx["config"],
+                        self.ctx,
                         self.field_configs["entity_field_definitions"],
                         node_json,
                         csv_row_to_apply_to_paged_children,
                         inherited_field,
                     )
 
-            node_response_json, node_response_meta = create_node(self.ctx["config"], node_json)
+            node_response_json, node_response_meta = create_node(self.ctx, node_json)
             if node_response_meta["status_code"] == 201:
                 node_uri = node_response_meta["location"]
                 self.ctx["log"].info(f'Node for child "{page_title}" created at {node_uri}.')
                 if "output_csv" in self.ctx["config"].keys():
                     self.ctx["output_csv_writer"].write_row_to_output_csv(page_identifier, node_response_json)
 
-                node_nid = get_nid_from_url_alias(self.ctx["config"], node_uri)
+                node_nid = get_nid_from_url_alias(self.ctx, node_uri)
 
                 self.ctx["node_map"].add_mapping(parent_node_id, parent_id, node_nid, page_file_name)
 

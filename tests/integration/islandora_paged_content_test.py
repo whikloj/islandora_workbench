@@ -6,16 +6,14 @@ and islandora_hooks_test.py also contain tests that interact with an Islandora i
 """
 
 import os
-import subprocess
-import sys
-from pathlib import Path
 
 import requests
 import json
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent))
-from workbench_test_class import (
+
+from tests.workbench_test_class import (
     WorkbenchTest,
+    run_workbench,
     collect_nids_from_create_output,
     cleanup_paths,
     WB_INTEGRATION_TEST_HOST,
@@ -36,9 +34,9 @@ class TestCreatePagedContent(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout.strip()
         nids = collect_nids_from_create_output(create_output)
 
         try:
@@ -70,13 +68,12 @@ class TestCreatePagedContent(WorkbenchTest):
 
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     configuration["host"] + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -105,9 +102,9 @@ class TestCreatePagedContentFromDirectories(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout.strip()
         nids = collect_nids_from_create_output(create_output)
 
         try:
@@ -151,13 +148,12 @@ class TestCreatePagedContentFromDirectories(WorkbenchTest):
 
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     f"{configuration['host']}/node/{nid}",
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,
@@ -189,9 +185,9 @@ class TestCreatePagedContentFromDirectoriesPageFilesSourceDirField(WorkbenchTest
         }
         configuration = workbench_user.alter_configuration(configuration)
         create_config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", create_config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", create_config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout.strip()
         nids = collect_nids_from_create_output(create_output)
 
         try:
@@ -235,13 +231,12 @@ class TestCreatePagedContentFromDirectoriesPageFilesSourceDirField(WorkbenchTest
 
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_config_file_path,
                     "--quick_delete_node",
                     f"{configuration['host']}/node/{nid}",
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 create_config_file_path,

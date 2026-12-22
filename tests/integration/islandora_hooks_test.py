@@ -7,22 +7,19 @@ and islandora_tests_checks.py also contain tests that interact with an Islandora
 
 import sys
 import os
-import subprocess
 import tempfile
-from pathlib import Path
 
 import pytest
 
 from islandora_workbench import external_scripts
 from islandora_workbench.data_io.csv import csv_process
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent.parent))
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent))
-from workbench_test_class import (
+from tests.workbench_test_class import (
     WorkbenchTest,
     collect_nids_from_create_output,
     cleanup_paths,
     WB_INTEGRATION_TEST_HOST,
+    run_workbench
 )
 
 
@@ -39,10 +36,12 @@ class TestExecuteBootstrapScript(WorkbenchTest):
 
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
+        configuration["config_file_path"] = config_file_path
+
         script_path = os.path.join(
             self.tests_dir, "assets", "execute_bootstrap_script_test", "script.py"
         )
-        yield {"config_file_path": config_file_path, "script_path": script_path}
+        yield {"config_file_path": config_file_path, "script_path": script_path, "configuration": configuration}
 
         cleanup_paths(
             config_file_path,
@@ -50,9 +49,10 @@ class TestExecuteBootstrapScript(WorkbenchTest):
 
     def test_execute_python_script(self, setup_nodes):
 
-        config = {"show_bootstrap_script_output": False}
+        config = setup_nodes["configuration"]
+        config["show_bootstrap_script_output"] = False
         output, return_code = external_scripts.execute_bootstrap_script(
-            config, setup_nodes["script_path"], setup_nodes["config_file_path"]
+            config, setup_nodes["script_path"]
         )
         assert output.strip() == "Hello"
 
@@ -60,11 +60,12 @@ class TestExecuteBootstrapScript(WorkbenchTest):
         """A script registered with a multi-token interpreter prefix (e.g. "uv run python
         script.py") must not raise ValueError: too many values to unpack."""
 
-        config = {"show_bootstrap_script_output": False}
+        config = setup_nodes["configuration"]
+        config["show_bootstrap_script_output"] = False
         # 3 tokens: interpreter + flag + script.
         command = f"{sys.executable} -u {setup_nodes['script_path']}"
         output, return_code = external_scripts.execute_bootstrap_script(
-            config, command, setup_nodes["config_file_path"]
+            config, command
         )
         assert output.strip() == "Hello"
 
@@ -124,9 +125,9 @@ class TestExecutePostActionEntityScript(WorkbenchTest):
         }
         configuration = workbench_user.alter_configuration(configuration)
         config_file_path = self.write_config_and_get_path(configuration)
-        create_cmd = ["./workbench", "--config", config_file_path]
-        create_output = subprocess.check_output(create_cmd, cwd=self.workbench_dir)
-        create_output = create_output.decode().strip()
+        create_cmd = ["--config", config_file_path]
+        proc = run_workbench(create_cmd, cwd=self.workbench_dir)
+        create_output = proc.stdout.strip()
         nids = collect_nids_from_create_output(create_output)
 
         # The post-action script writes the file containing the titles of the nodes just created.
@@ -142,13 +143,12 @@ class TestExecutePostActionEntityScript(WorkbenchTest):
 
             for nid in nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     config_file_path,
                     "--quick_delete_node",
                     "https://islandora.io/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 config_file_path,
@@ -158,6 +158,12 @@ class TestExecutePostActionEntityScript(WorkbenchTest):
                     "assets",
                     "execute_post_action_entity_script_test",
                     "rollback.csv",
+                ),
+                os.path.join(
+                    self.tests_dir,
+                    "assets",
+                    "execute_post_action_entity_script_test",
+                    "rollback.yml",
                 ),
                 os.path.join(self.temp_dir, "metadata.csv.preprocessed"),
             )
