@@ -102,7 +102,7 @@ class AddAltTextTask(Task):
             )
         else:
             self.ctx["log"].error(
-                f'Alt text "{image_alt_text}" for node ID {node_id} (image media IDs {','.join(failed_additions)}) not added.',
+                f'Alt text "{image_alt_text}" for node ID {node_id} (image media IDs {",".join(failed_additions)}) not added.',
                 log_only=self.ctx["config"]["progress_bar"]
             )
 

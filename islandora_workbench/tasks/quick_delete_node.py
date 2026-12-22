@@ -99,7 +99,7 @@ class QuickDeleteNodeTask(Task):
                                 self.ctx["log"].error(media_message[0], log_only=self.ctx["config"]["progress_bar"])
                     return
 
-            message = f"{row['node_id']} does not apear to be a node."
+            message = f"{row['node_id']} does not appear to be a node."
             self.ctx["log"].error(message)
             raise WorkbenchException(message)
         except requests.exceptions.JSONDecodeError:

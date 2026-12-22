@@ -18,7 +18,7 @@ class UpdateAltTextTask(AddAltTextTask):
         image_alt_text = row["image_alt_text"]
 
         if len(row["image_alt_text"]) > int(self.ctx["config"]["max_image_alt_text_length"]):
-            message = f"Alt text in input CSV row with node ID {node_id} is longer than the maximum configured alt text length ({self.ctx["config"]["max_image_alt_text_length"]})"
+            message = f"Alt text in input CSV row with node ID {node_id} is longer than the maximum configured alt text length ({self.ctx['config']['max_image_alt_text_length']})"
             message += f" (length is {len(image_alt_text)} characters). This row will be skipped."
             self.ctx["log"].warning(message)
             return
