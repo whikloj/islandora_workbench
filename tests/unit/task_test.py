@@ -6,6 +6,8 @@ from islandora_workbench.tasks import get_task
 from tests.workbench_test_class import generate_minimal_config, TestReporter
 
 """Test that all tasks are available and can be instantiated. Does not test task functionality."""
+
+
 class TestTasks:
 
     @pytest.fixture(autouse=True)
@@ -22,32 +24,65 @@ class TestTasks:
             get_task(self.context)
         assert len(self.test_reporter.messages) == 1
         assert self.test_reporter.messages[0][0] == "error"
-        assert self.test_reporter.messages[0][1].startswith('"task" in your configuration file (non_existent_task) must be one of')
+        assert self.test_reporter.messages[0][1].startswith(
+            '"task" in your configuration file (non_existent_task) must be one of'
+        )
 
     def test_add_alt_text_task(self):
         self.context["config"]["task"] = "add_alt_text"
         task = get_task(self.context)
         assert task.name == "add_alt_text"
 
-    @mock.patch("islandora_workbench.drupal.field_definitions.get_field_definitions", return_value="fields")
+    @mock.patch(
+        "islandora_workbench.drupal.field_definitions.get_field_definitions",
+        return_value="fields",
+    )
     def test_add_media_task(self, mock_get_field_definitions):
         self.context["config"]["task"] = "add_media"
         self.context["config"]["media_type"] = "image"
         task = get_task(self.context)
         assert task.name == "add_media"
 
-    @mock.patch("islandora_workbench.drupal.fields.get_required_bundle_fields", return_value=['field1', 'field2'])
-    @mock.patch("islandora_workbench.drupal.client.get_entity_fields", return_value={"field1": {}, "field2": {}})
-    @mock.patch("islandora_workbench.drupal.field_definitions.get_field_definitions", return_value={"field1": {}, "field2": {}})
-    def test_create_task(self, mock_get_field_definitions, mock_get_entity_fields, mock_get_required_bundle_fields):
+    @mock.patch(
+        "islandora_workbench.drupal.fields.get_required_bundle_fields",
+        return_value=["field1", "field2"],
+    )
+    @mock.patch(
+        "islandora_workbench.drupal.client.get_entity_fields",
+        return_value={"field1": {}, "field2": {}},
+    )
+    @mock.patch(
+        "islandora_workbench.drupal.field_definitions.get_field_definitions",
+        return_value={"field1": {}, "field2": {}},
+    )
+    def test_create_task(
+        self,
+        mock_get_field_definitions,
+        mock_get_entity_fields,
+        mock_get_required_bundle_fields,
+    ):
         self.context["config"]["task"] = "create"
         task = get_task(self.context)
         assert task.name == "create"
 
-    @mock.patch("islandora_workbench.drupal.fields.get_required_bundle_fields", return_value=['field1', 'field2'])
-    @mock.patch("islandora_workbench.drupal.client.get_entity_fields", return_value={"field1": {}, "field2": {}})
-    @mock.patch("islandora_workbench.drupal.field_definitions.get_field_definitions", return_value={"field1": {}, "field2": {}})
-    def test_create_from_files_task(self, mock_get_field_definitions,mock_get_entity_fields, mock_get_required_bundle_fields):
+    @mock.patch(
+        "islandora_workbench.drupal.fields.get_required_bundle_fields",
+        return_value=["field1", "field2"],
+    )
+    @mock.patch(
+        "islandora_workbench.drupal.client.get_entity_fields",
+        return_value={"field1": {}, "field2": {}},
+    )
+    @mock.patch(
+        "islandora_workbench.drupal.field_definitions.get_field_definitions",
+        return_value={"field1": {}, "field2": {}},
+    )
+    def test_create_from_files_task(
+        self,
+        mock_get_field_definitions,
+        mock_get_entity_fields,
+        mock_get_required_bundle_fields,
+    ):
         self.context["config"]["task"] = "create_from_files"
         task = get_task(self.context)
         assert task.name == "create_from_files"
@@ -57,11 +92,17 @@ class TestTasks:
         task = get_task(self.context)
         assert task.name == "create_redirects"
 
-    @mock.patch("islandora_workbench.drupal.fields.get_required_bundle_fields", return_value=['field1', 'field2'])
     @mock.patch(
-        "islandora_workbench.drupal.field_definitions.get_field_definitions", return_value={"field1": {}, "field2": {}}
-        )
-    def test_create_terms(self, mock_get_field_definitions, mock_get_required_bundle_fields):
+        "islandora_workbench.drupal.fields.get_required_bundle_fields",
+        return_value=["field1", "field2"],
+    )
+    @mock.patch(
+        "islandora_workbench.drupal.field_definitions.get_field_definitions",
+        return_value={"field1": {}, "field2": {}},
+    )
+    def test_create_terms(
+        self, mock_get_field_definitions, mock_get_required_bundle_fields
+    ):
         self.context["config"]["task"] = "create_terms"
         self.context["config"]["vocab_id"] = "test_vocab"
         task = get_task(self.context)
@@ -119,12 +160,24 @@ class TestTasks:
         task = get_task(self.context)
         assert task.name == "run_scripts"
 
-    @mock.patch("islandora_workbench.drupal.fields.get_required_bundle_fields", return_value=['field1', 'field2'])
-    @mock.patch("islandora_workbench.drupal.client.get_entity_fields", return_value={"field1": {}, "field2": {}})
     @mock.patch(
-        "islandora_workbench.drupal.field_definitions.get_field_definitions", return_value={"field1": {}, "field2": {}}
+        "islandora_workbench.drupal.fields.get_required_bundle_fields",
+        return_value=["field1", "field2"],
     )
-    def test_update_task(self, mock_get_field_definitions, mock_get_entity_fields, mock_get_required_bundle_fields):
+    @mock.patch(
+        "islandora_workbench.drupal.client.get_entity_fields",
+        return_value={"field1": {}, "field2": {}},
+    )
+    @mock.patch(
+        "islandora_workbench.drupal.field_definitions.get_field_definitions",
+        return_value={"field1": {}, "field2": {}},
+    )
+    def test_update_task(
+        self,
+        mock_get_field_definitions,
+        mock_get_entity_fields,
+        mock_get_required_bundle_fields,
+    ):
         self.context["config"]["task"] = "update"
         task = get_task(self.context)
         assert task.name == "update"
@@ -134,13 +187,21 @@ class TestTasks:
         task = get_task(self.context)
         assert task.name == "update_alt_text"
 
-    @mock.patch("islandora_workbench.drupal.field_definitions.get_field_definitions", return_value={"field1": {}, "field2": {}})
+    @mock.patch(
+        "islandora_workbench.drupal.field_definitions.get_field_definitions",
+        return_value={"field1": {}, "field2": {}},
+    )
     def test_update_media_task(self, mock_get_field_definitions):
-        self.context["config"] = generate_minimal_config({"task": "update_media", "media_type": "image"})
+        self.context["config"] = generate_minimal_config(
+            {"task": "update_media", "media_type": "image"}
+        )
         task = get_task(self.context)
         assert task.name == "update_media"
 
-    @mock.patch("islandora_workbench.drupal.field_definitions.get_field_definitions", return_value={"field1": {}, "field2": {}})
+    @mock.patch(
+        "islandora_workbench.drupal.field_definitions.get_field_definitions",
+        return_value={"field1": {}, "field2": {}},
+    )
     def test_update_media_by_node_task(self, mock_get_field_definitions):
         self.context["config"]["task"] = "update_media_by_node"
         self.context["config"]["media_type"] = "image"

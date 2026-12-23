@@ -16,8 +16,12 @@ from urllib3 import Retry
 
 from islandora_workbench.drupal import FILE_FIELDS
 from islandora_workbench.exceptions import WorkbenchException
-from islandora_workbench.utils import get_remote_file_extension, get_deduped_file_path, value_is_numeric, \
-    get_additional_files_config
+from islandora_workbench.utils import (
+    get_remote_file_extension,
+    get_deduped_file_path,
+    value_is_numeric,
+    get_additional_files_config,
+)
 
 
 def validate_language_code(langcode: str) -> bool:
@@ -145,7 +149,9 @@ def download_remote_file(
     sections = urlparse(url)
     try:
         cookies = {
-            ctx["config"]["remote_file_cookie_name"]: ctx["config"]["remote_file_cookie_value"]
+            ctx["config"]["remote_file_cookie_name"]: ctx["config"][
+                "remote_file_cookie_value"
+            ]
         }
         if ctx["config"]["secure_ssl_only"] is False:
             requests.packages.urllib3.disable_warnings()
@@ -232,13 +238,12 @@ def get_preprocessed_file_path(
     # It's a remote file.
     if file_path_from_csv.startswith("http"):
         if id_field not in node_csv_row:
-            message = (
-                f'Cannot determine subdirectory for file "{file_path_from_csv}" because CSV column "{id_field}" is missing.'
-            )
+            message = f'Cannot determine subdirectory for file "{file_path_from_csv}" because CSV column "{id_field}" is missing.'
             ctx["log"].error(message)
             raise WorkbenchException(message)
         subdir = os.path.join(
-            ctx["config"]["temp_dir"], re.sub("[^A-Za-z0-9]+", "_", str(node_csv_row[id_field]) )
+            ctx["config"]["temp_dir"],
+            re.sub("[^A-Za-z0-9]+", "_", str(node_csv_row[id_field])),
         )
         if make_dir:
             Path(subdir).mkdir(parents=True, exist_ok=True)
@@ -249,7 +254,9 @@ def get_preprocessed_file_path(
             except OSError as e:
                 # This can happen if subdirectories from previous runs of Workbench exist.
                 shutil.rmtree(subdir)
-                ctx["log"].warning(f'Subdirectory "{subdir}" could not be deleted: {e}.')
+                ctx["log"].warning(
+                    f'Subdirectory "{subdir}" could not be deleted: {e}.'
+                )
 
         remote_extension_with_dot = get_remote_file_extension(
             ctx["config"], file_path_from_csv
@@ -272,7 +279,7 @@ def get_preprocessed_file_path(
             filename = f"{node_id}{remote_extension_with_dot}"
             downloaded_file_path = os.path.join(subdir, filename)
         elif (
-                "field_for_remote_filename" in ctx["config"]
+            "field_for_remote_filename" in ctx["config"]
             and ctx["config"]["field_for_remote_filename"] is not False
             and ctx["config"]["field_for_remote_filename"] in node_csv_row
             and len(node_csv_row[ctx["config"]["field_for_remote_filename"]]) > 0
@@ -289,7 +296,9 @@ def get_preprocessed_file_path(
         else:
             # For files from Islandora Legacy ending in /view, we use the CSV ID as the filename.
             if len(remote_filename_parts[1]) == 0:
-                filename = node_csv_row[ctx["config"]["id_field"]] + remote_extension_with_dot
+                filename = (
+                    node_csv_row[ctx["config"]["id_field"]] + remote_extension_with_dot
+                )
             else:
                 # For other files, we use the last part of the path preceding the file extension.
                 url_path_parts = remote_filename_parts[0].split("/")
@@ -325,7 +334,9 @@ def get_term_id_from_uri(ctx: dict, uri: str) -> Union[int, bool]:
     # Some vocabularies use this View.
     terms_with_uri = []
     term_from_uri_url = (
-        ctx["config"]["host"] + "/term_from_uri?_format=json&uri=" + uri.replace("#", "%23")
+        ctx["config"]["host"]
+        + "/term_from_uri?_format=json&uri="
+        + uri.replace("#", "%23")
     )
     term_from_uri_response = issue_request(ctx, "GET", term_from_uri_url)
     if term_from_uri_response.status_code == 200:
@@ -375,7 +386,7 @@ def get_term_id_from_uri(ctx: dict, uri: str) -> Union[int, bool]:
                 "Warning: See log for important message about use of term URIs.",
                 log_message=f'Term URI "{uri}" is used for more than one term (with these term ID/vocabulary ID combinations: '
                 + str(terms_with_uri)
-                + f"). Workbench is choosing the first term ID ({tid}))."
+                + f"). Workbench is choosing the first term ID ({tid})).",
             )
             return tid
         else:
@@ -486,7 +497,11 @@ def issue_request(
             response = session.request(
                 method,
                 url,
-                allow_redirects=allow_redirects if allow_redirects is not None else ctx["config"]["allow_redirects"],
+                allow_redirects=(
+                    allow_redirects
+                    if allow_redirects is not None
+                    else ctx["config"]["allow_redirects"]
+                ),
                 verify=ctx["config"]["secure_ssl_only"],
                 auth=(ctx["config"]["username"], ctx["config"]["password"]),
                 headers=headers,
@@ -503,15 +518,22 @@ def issue_request(
                 ctx["log"].info(response.text)
 
             response_time = response.elapsed.total_seconds()
-            average_response_time = ctx["response_time_tracker"].calculate_response_time_trend(response_time)
+            average_response_time = ctx[
+                "response_time_tracker"
+            ].calculate_response_time_trend(response_time)
 
             log_response_time_value = copy.copy(ctx["config"]["log_response_time"])
-            if "adaptive_pause" in ctx["config"] and value_is_numeric(ctx["config"]["adaptive_pause"]):
+            if "adaptive_pause" in ctx["config"] and value_is_numeric(
+                ctx["config"]["adaptive_pause"]
+            ):
                 # Pause defined in config['adaptive_pause'] is included in the response time,
                 # so we subtract it to get the "unpaused" response time.
                 if average_response_time is not None and (
                     response_time - int(ctx["config"]["adaptive_pause"])
-                ) > (average_response_time * int(ctx["config"]["adaptive_pause_threshold"])):
+                ) > (
+                    average_response_time
+                    * int(ctx["config"]["adaptive_pause_threshold"])
+                ):
                     message = (
                         "HTTP requests paused for "
                         + str(ctx["config"]["adaptive_pause"])
@@ -528,12 +550,12 @@ def issue_request(
             if ctx["config"]["log_response_time"] is True:
                 parsed_query_string = urlparse(url).query
                 if len(parsed_query_string):
-                    url_for_logging = (
-                            urlparse(url).path + "?" + parsed_query_string
-                    )
+                    url_for_logging = urlparse(url).path + "?" + parsed_query_string
                 else:
                     url_for_logging = urlparse(url).path
-                if "adaptive_pause" in ctx["config"] and value_is_numeric(ctx["config"]["adaptive_pause"]):
+                if "adaptive_pause" in ctx["config"] and value_is_numeric(
+                    ctx["config"]["adaptive_pause"]
+                ):
                     response_time = response_time - int(ctx["config"]["adaptive_pause"])
                 response_time_trend_entry = {
                     "method": method,
@@ -566,9 +588,7 @@ def issue_request(
             raise WorkbenchException(message)
 
 
-def set_media_type(
-    ctx: dict, filepath: str, file_fieldname: str, csv_row: dict
-) -> str:
+def set_media_type(ctx: dict, filepath: str, file_fieldname: str, csv_row: dict) -> str:
     """Using either the 'media_type' or 'media_types_override' configuration
     setting, determine which media bundle type to use.
 
@@ -592,10 +612,20 @@ def set_media_type(
     if "media_type" in ctx["config"]:
         return ctx["config"]["media_type"]
 
-    if ctx["config"]["media_type_by_media_use"] and len(ctx["config"]["media_type_by_media_use"]) > 0 and "additional_files" in ctx["config"] and len(ctx["config"]["additional_files"]) > 0 and file_fieldname in ctx["config"]["additional_files"]:
+    if (
+        ctx["config"]["media_type_by_media_use"]
+        and len(ctx["config"]["media_type_by_media_use"]) > 0
+        and "additional_files" in ctx["config"]
+        and len(ctx["config"]["additional_files"]) > 0
+        and file_fieldname in ctx["config"]["additional_files"]
+    ):
         additional_files = get_additional_files_config(ctx["config"])
         media_url = additional_files.get(file_fieldname, None)
-        if media_url is not None and media_url != "" and media_url in ctx["config"]["media_type_by_media_use"]:
+        if (
+            media_url is not None
+            and media_url != ""
+            and media_url in ctx["config"]["media_type_by_media_use"]
+        ):
             return ctx["config"]["media_type_by_media_use"][media_url]
 
     # Determine if the incoming filepath matches a registered eEmbed media type.
@@ -684,7 +714,9 @@ def resolve_media_use_term_id(
     return media_use_term_id
 
 
-def find_file_url_in_media(media_list: list, media_use_term_id: str, node_id: str) -> Union[None, str]:
+def find_file_url_in_media(
+    media_list: list, media_use_term_id: str, node_id: str
+) -> Union[None, str]:
     """Find the file URL in media entries matching the use term.
     Parameters
     :param media_list: list - The list of media entries.

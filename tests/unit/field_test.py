@@ -1,4 +1,5 @@
 """unittest tests for Drupal REST JSON field handlers. Do not require a live Drupal."""
+
 import re
 
 import pytest
@@ -75,7 +76,10 @@ class TestSimpleField:
                 "field_foo": [{"value": "Field foo value"}],
             }
             assert node == expected_node
-            assert re.match(r"simple_002 would exceed maximum number of allowed values \(1\)", str(message))
+            assert re.match(
+                r"simple_002 would exceed maximum number of allowed values \(1\)",
+                str(message),
+            )
 
         # Create a node with a simple field of cardinality unlimited, no subdelimiters.
         self.field_definitions = {
@@ -169,7 +173,7 @@ class TestSimpleField:
             assert self.node == expected_node
             assert re.match(
                 r"simple_006 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_create_with_simple_integer_field(self):
@@ -305,8 +309,7 @@ class TestSimpleField:
             }
             assert node == expected_node
             assert re.match(
-                r"record 1 would exceed maximum number of allowed values \(1\)",
-                message
+                r"record 1 would exceed maximum number of allowed values \(1\)", message
             )
 
     def test_simple_field_update_replace_cardinality_1_no_subdelims(self):
@@ -388,8 +391,7 @@ class TestSimpleField:
             }
             assert node == expected_node
             assert re.match(
-                r"record 1 would exceed maximum number of allowed values \(1\)",
-                message
+                r"record 1 would exceed maximum number of allowed values \(1\)", message
             )
 
     def test_simple_field_update_replace_cardinality_1_with_subdelims(self):
@@ -432,8 +434,7 @@ class TestSimpleField:
             }
             assert node == expected_node
             assert re.match(
-                r"record 2 would exceed maximum number of allowed values \(1\)",
-                message
+                r"record 2 would exceed maximum number of allowed values \(1\)", message
             )
 
     def test_simple_field_update_replace_cardinality_unlimited_no_subdelims(self):
@@ -716,8 +717,7 @@ class TestSimpleField:
             }
             assert node == expected_node
             assert re.match(
-                r"record 8 would exceed maximum number of allowed values \(2\)",
-                message
+                r"record 8 would exceed maximum number of allowed values \(2\)", message
             )
 
     def test_simple_field_update_replace_cardinality_limited_with_subdelims(self):
@@ -768,8 +768,7 @@ class TestSimpleField:
             }
             assert node == expected_node
             assert re.match(
-                r"record 9 would exceed maximum number of allowed values \(2\)",
-                message
+                r"record 9 would exceed maximum number of allowed values \(2\)", message
             )
 
     def test_simple_field_update_append_cardinality_limited_with_subdelims(self):
@@ -819,7 +818,7 @@ class TestSimpleField:
             assert node == expected_node
             assert re.match(
                 r"record 10 would exceed maximum number of allowed values \(3\)",
-                message
+                message,
             )
 
     def test_simple_field_update_delete(self):
@@ -887,11 +886,10 @@ class TestSimpleField:
         field = fields.SimpleField()
         output = field.dedupe_values(input)
         assert output == [
-                {"value": "First string"},
-                {"value": "Second string"},
-                {"value": "Third string"},
-                ]
-
+            {"value": "First string"},
+            {"value": "Second string"},
+            {"value": "Third string"},
+        ]
 
 
 class TestSimpleFieldFormatted:
@@ -962,7 +960,7 @@ class TestSimpleFieldFormatted:
             assert node == expected_node
             assert re.match(
                 r"simple_002 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         # Create a node with a simple field of cardinality unlimited, no subdelimiters.
@@ -1052,7 +1050,7 @@ class TestSimpleFieldFormatted:
             assert self.node == expected_node
             assert re.match(
                 r"simple_006 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_simple_field_title_update_replace(self):
@@ -1122,8 +1120,7 @@ class TestSimpleFieldFormatted:
             }
             assert node == expected_node
             assert re.match(
-                r"record 1 would exceed maximum number of allowed values \(1\)",
-                message
+                r"record 1 would exceed maximum number of allowed values \(1\)", message
             )
 
     def test_simple_field_update_replace_cardinality_1_no_subdelims(self):
@@ -1205,8 +1202,7 @@ class TestSimpleFieldFormatted:
             }
             assert node == expected_node
             assert re.match(
-                r"record 1 would exceed maximum number of allowed values \(1\)",
-                message
+                r"record 1 would exceed maximum number of allowed values \(1\)", message
             )
 
     def test_simple_field_update_replace_cardinality_1_with_subdelims(self):
@@ -1250,8 +1246,7 @@ class TestSimpleFieldFormatted:
             }
             assert node == expected_node
             assert re.match(
-                r"record 2 would exceed maximum number of allowed values \(1\)",
-                message
+                r"record 2 would exceed maximum number of allowed values \(1\)", message
             )
 
     def test_simple_field_update_replace_cardinality_unlimited_no_subdelims(self):
@@ -1527,8 +1522,7 @@ class TestSimpleFieldFormatted:
             }
             assert node == expected_node
             assert re.match(
-                r"record 8 would exceed maximum number of allowed values \(2\)",
-                message
+                r"record 8 would exceed maximum number of allowed values \(2\)", message
             )
 
     def test_simple_field_update_replace_cardinality_limited_with_subdelims(self):
@@ -1575,8 +1569,7 @@ class TestSimpleFieldFormatted:
             }
             assert node == expected_node
             assert re.match(
-                r"record 9 would exceed maximum number of allowed values \(2\)",
-                message
+                r"record 9 would exceed maximum number of allowed values \(2\)", message
             )
 
     def test_simple_field_update_append_cardinality_limited_with_subdelims(self):
@@ -1627,7 +1620,7 @@ class TestSimpleFieldFormatted:
             assert node == expected_node
             assert re.match(
                 r"record 10 would exceed maximum number of allowed values \(3\)",
-                message
+                message,
             )
 
     def test_simple_field_update_delete(self):
@@ -1757,7 +1750,7 @@ class TestGeolocationField:
             assert node == expected_node
             assert re.match(
                 r"for record geo_002 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         # Create a node with a geolocation field of cardinality unlimited, no subdelimiters.
@@ -1865,7 +1858,7 @@ class TestGeolocationField:
             assert node == expected_node
             assert re.match(
                 r"for record geo_006 would exceed maximum number of allowed values \(3\)",
-                message
+                message,
             )
 
     def test_geolocation_field_update_replace_cardinality_1_no_subdelims(self):
@@ -1944,7 +1937,7 @@ class TestGeolocationField:
             assert node == expected_node
             assert re.match(
                 r"for record 101 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
     def test_geolocation_field_update_replace_cardinality_unlimited_no_subdelims(self):
@@ -2181,7 +2174,7 @@ class TestGeolocationField:
             assert node == expected_node
             assert re.match(
                 r"for record 106 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_geolocation_field_update_append_cardinality_limited_no_subdelims(self):
@@ -2223,7 +2216,7 @@ class TestGeolocationField:
             assert node_107 == expected_node
             assert re.match(
                 r"for record 107 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         self.ctx["config"]["update_mode"] = "append"
@@ -2234,8 +2227,9 @@ class TestGeolocationField:
         }
         # @todo: No assertion after this is set, why?
 
-
-    def test_geolocation_field_update_replace_cardinality_limited_with_subdelims_2(self):
+    def test_geolocation_field_update_replace_cardinality_limited_with_subdelims_2(
+        self,
+    ):
         existing_node = {
             "type": [{"target_id": "islandora_object", "target_type": "node_type"}],
             "title": [{"value": "Test node"}],
@@ -2279,7 +2273,7 @@ class TestGeolocationField:
             assert node == expected_node
             assert re.match(
                 r"for record 108 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_geolocation_field_update_append_cardinality_limited_with_subdelims(self):
@@ -2326,7 +2320,7 @@ class TestGeolocationField:
             assert node == expected_node
             assert re.match(
                 r"for record 109 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_geolocation_field_update_delete(self):
@@ -2458,7 +2452,7 @@ class TestLinkField:
             assert node == expected_node
             assert re.match(
                 r"for record link_002 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         # Create a node with a link field of cardinality unlimited, no subdelimiters.
@@ -2565,7 +2559,7 @@ class TestLinkField:
             assert node == expected_node
             assert re.match(
                 r"for record link_006 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_link_field_update_replace_cardinality_1_no_subdelims(self):
@@ -2664,7 +2658,7 @@ class TestLinkField:
             assert node == expected_node
             assert re.match(
                 r"for record 101 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
     def test_link_field_update_replace_cardinality_unlimited_no_subdelims(self):
@@ -3262,7 +3256,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record term_entity_reference_002 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         self.field_definitions = {
@@ -3290,7 +3284,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record node_entity_reference_002 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         # Create a node with an entity_reference field of cardinality unlimited, no subdelimiters,
@@ -3449,7 +3443,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record term_entity_reference_006 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
         self.field_definitions = {
@@ -3480,7 +3474,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record node_entity_reference_006 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_entity_reference_field_update_replace_cardinality_1_no_subdelims(self):
@@ -3583,7 +3577,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record 102 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         # Node reference.
@@ -3614,7 +3608,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record 103 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
     def test_entity_reference_field_update_replace_cardinality_unlimited_no_subdelims(
@@ -3990,7 +3984,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record 113 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
         # Do not violate cardinality.
@@ -4063,7 +4057,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record 1141 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_entity_reference_field_update_replace_cardinality_limited_with_subdelims(
@@ -4144,7 +4138,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record 116 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
         # Node reference.
@@ -4188,7 +4182,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record 1161 would exceed maximum number of allowed values \(3\)",
-                message
+                message,
             )
 
     def test_entity_reference_field_update_append_cardinality_limited_with_subdelims(
@@ -4236,7 +4230,7 @@ class TestEntityRefererenceField:
             assert node == expected_node
             assert re.match(
                 r"for record 116 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
         # Do not violate cardinality.
@@ -4458,7 +4452,7 @@ class TestTypedRelationField:
             assert node == expected_node
             assert re.match(
                 r"for record typed_relation_002 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         # Create a node with a typed_relation field of cardinality unlimited, no subdelimiters.
@@ -4593,7 +4587,7 @@ class TestTypedRelationField:
             assert node == expected_node
             assert re.match(
                 r"for record typed_relation_006 would exceed maximum number of allowed values \(3\)",
-                message
+                message,
             )
 
     def test_typed_relation_field_update_replace_cardinality_1_no_subdelims(self):
@@ -4692,7 +4686,7 @@ class TestTypedRelationField:
             assert node == expected_node
             assert re.match(
                 r"for record typed_relation_008 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
     def test_typed_relation_field_update_replace_cardinality_unlimited_no_subdelims(
@@ -5019,7 +5013,7 @@ class TestTypedRelationField:
             assert node == expected_node
             assert re.match(
                 r"for record typed_relation_014 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_typed_relation_field_update_replace_cardinality_limited_with_subdelims(
@@ -5080,7 +5074,7 @@ class TestTypedRelationField:
             assert node == expected_node
             assert re.match(
                 r"for record typed_relation_015 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_typed_relation_field_update_append_cardinality_limited_with_subdelims(
@@ -5146,7 +5140,7 @@ class TestTypedRelationField:
             assert node == expected_node
             assert re.match(
                 r"for record typed_relation_016 would exceed maximum number of allowed values \(3\)",
-                message
+                message,
             )
 
     def test_typed_relation_field_update_delete(self):
@@ -5339,10 +5333,10 @@ class TestWorkbenchFields:
         ]
         output = field.dedupe_values(input)
         assert output == [
-                {"value": "First string"},
-                {"value": "Second string"},
-                {"value": "Third string"},
-            ]
+            {"value": "First string"},
+            {"value": "Second string"},
+            {"value": "Third string"},
+        ]
 
     def test_remove_invalid_values(self):
 
@@ -5380,9 +5374,7 @@ class TestWorkbenchFieldFactory:
             fields.TypedRelationField,
         )
         assert isinstance(
-            fields.WorkbenchFieldFactory.get_field_handler(
-                "entity_reference"
-            ),
+            fields.WorkbenchFieldFactory.get_field_handler("entity_reference"),
             fields.EntityReferenceField,
         )
         assert isinstance(
@@ -5404,9 +5396,7 @@ class TestWorkbenchFieldFactory:
             fields.MediaTrackField,
         )
         assert isinstance(
-            fields.WorkbenchFieldFactory.get_field_handler(
-                "linked_data_field"
-            ),
+            fields.WorkbenchFieldFactory.get_field_handler("linked_data_field"),
             fields.LinkedDataField,
         )
 
@@ -5488,7 +5478,7 @@ class TestLinkedDataField:
             assert node == expected_node
             assert re.match(
                 r"for record link_002 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
         # Create a node with a link field of cardinality unlimited, no subdelimiters.
@@ -5595,7 +5585,7 @@ class TestLinkedDataField:
             assert node == expected_node
             assert re.match(
                 r"for record link_006 would exceed maximum number of allowed values \(2\)",
-                message
+                message,
             )
 
     def test_link_field_update_replace_cardinality_1_no_subdelims(self):
@@ -5694,7 +5684,7 @@ class TestLinkedDataField:
             assert node == expected_node
             assert re.match(
                 r"for record 101 would exceed maximum number of allowed values \(1\)",
-                message
+                message,
             )
 
     def test_link_field_update_replace_cardinality_unlimited_no_subdelims(self):

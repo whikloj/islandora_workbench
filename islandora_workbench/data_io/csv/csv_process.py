@@ -14,8 +14,15 @@ from cachetools import cached, LFUCache
 
 from islandora_workbench.data_io.csv.csv_cache import fingerprint
 from islandora_workbench.drupal.field_definitions import get_field_definitions
-from islandora_workbench.exceptions import WorkbenchCsvReaderException, WorkbenchException
-from islandora_workbench.utils import value_is_numeric, execute_subprocess_script, parents_first_order
+from islandora_workbench.exceptions import (
+    WorkbenchCsvReaderException,
+    WorkbenchException,
+)
+from islandora_workbench.utils import (
+    value_is_numeric,
+    execute_subprocess_script,
+    parents_first_order,
+)
 
 
 def get_csv_row_filters(config: dict) -> Union[tuple[dict, dict]]:
@@ -40,20 +47,19 @@ def get_csv_row_filters(config: dict) -> Union[tuple[dict, dict]]:
                 filter_group_value = filter_group[2]
                 if filter_group_field not in row_filters_is.keys():
                     row_filters_is[filter_group_field] = []
-                row_filters_is[filter_group_field].append(
-                    filter_group_value.strip()
-                )
+                row_filters_is[filter_group_field].append(filter_group_value.strip())
             elif filter_group[1] == "isnot":
                 filter_group_field = filter_group[0]
                 filter_group_value = filter_group[2]
                 if filter_group_field not in row_filters_isnot.keys():
                     row_filters_isnot[filter_group_field] = []
-                row_filters_isnot[filter_group_field].append(
-                    filter_group_value.strip()
-                )
+                row_filters_isnot[filter_group_field].append(filter_group_value.strip())
             else:
-                raise ValueError(f'Invalid csv_row_filters operator "{filter_group[1]}" in config file; must be "is" or "isnot".')
+                raise ValueError(
+                    f'Invalid csv_row_filters operator "{filter_group[1]}" in config file; must be "is" or "isnot".'
+                )
     return row_filters_is, row_filters_isnot
+
 
 def get_csv_rows_to_process(config: dict) -> list:
     """Get the list of IDs to skip from the config, if any.
@@ -77,6 +83,7 @@ def get_csv_rows_to_process(config: dict) -> list:
                 raise FileNotFoundError(message)
     return ids_to_process
 
+
 def get_csv_rows_to_skip(config: dict) -> list:
     """Get the list of row IDs to skip from the config, if any.
     :param config: dict - The configuration dictionary.
@@ -89,17 +96,25 @@ def get_csv_rows_to_skip(config: dict) -> list:
     if start_skip is None and stop_skip is None:
         return []
 
-    if (start_skip is not None and stop_skip is None) or (start_skip is None and stop_skip is not None):
-        raise WorkbenchCsvReaderException('Both "csv_start_row_skip" and "csv_stop_row_skip" must be defined in the config file if either is defined.')
+    if (start_skip is not None and stop_skip is None) or (
+        start_skip is None and stop_skip is not None
+    ):
+        raise WorkbenchCsvReaderException(
+            'Both "csv_start_row_skip" and "csv_stop_row_skip" must be defined in the config file if either is defined.'
+        )
 
     if not value_is_numeric(start_skip) or not value_is_numeric(stop_skip):
-        raise WorkbenchCsvReaderException('"csv_start_row_skip" and "csv_stop_row_skip" must be numeric values in the config file.')
+        raise WorkbenchCsvReaderException(
+            '"csv_start_row_skip" and "csv_stop_row_skip" must be numeric values in the config file.'
+        )
 
     start_skip = int(start_skip)
     stop_skip = int(stop_skip)
 
     if start_skip > stop_skip:
-        raise WorkbenchCsvReaderException('"csv_start_row_skip" must be less than or equal to "csv_stop_row_skip" in the config file.')
+        raise WorkbenchCsvReaderException(
+            '"csv_start_row_skip" must be less than or equal to "csv_stop_row_skip" in the config file.'
+        )
 
     return list(range(start_skip, stop_skip + 1))
 
@@ -118,7 +133,13 @@ def _reorder_csv_file(path: str, order: list[int]) -> None:
         writer.writerow(header)
         writer.writerows(rows[i] for i in order)
 
-def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, parent_field: Optional[str] = None) -> dict[str, Union[int, str]]:
+
+def write_preprocessed_csv(
+    ctx: dict,
+    source_file_path: str,
+    cache_path: str,
+    parent_field: Optional[str] = None,
+) -> dict[str, Union[int, str]]:
     """Read the input CSV data and prepare it for use in all tasks that use an input CSV file.
 
     This function reads the source CSV file (or the CSV dump from Google Sheets or Excel),
@@ -137,7 +158,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
     :raise FileNotFoundError: If the source file or the file specified in the "csv_rows_to_process" config setting cannot be found.
     """
     metadata = {}
-    config = copy.deepcopy(ctx['config'])
+    config = copy.deepcopy(ctx["config"])
 
     try:
         # 'utf-8-sig' encoding skips Microsoft BOM (0xef, 0xbb, 0xbf) at the start of files,
@@ -168,11 +189,9 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
             ]
 
             #  If configured to do so, add "field_viewer_override" to output CSV so we can autopopulate the field_viewer_override column.
-            if ("field_viewer_override" not in csv_reader_fieldnames and
-                (
-                    "field_viewer_override_extensions" in config
-                    or "field_viewer_override_models" in config
-                )
+            if "field_viewer_override" not in csv_reader_fieldnames and (
+                "field_viewer_override_extensions" in config
+                or "field_viewer_override_models" in config
             ):
                 csv_reader_fieldnames.append("field_viewer_override")
 
@@ -185,12 +204,16 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
             else:
                 csv_start_row = int(config["csv_start_row"])
 
-            csv_stop_row = int(config["csv_stop_row"]) if config["csv_stop_row"] is not None else None
+            csv_stop_row = (
+                int(config["csv_stop_row"])
+                if config["csv_stop_row"] is not None
+                else None
+            )
 
             try:
                 ids_to_process = get_csv_rows_to_process(config)
             except FileNotFoundError as e:
-                ctx['log'].error(e.strerror)
+                ctx["log"].error(e.strerror)
                 raise e
 
             # If the config file contains CSV field templates, append them to the CSV data.
@@ -233,9 +256,14 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
 
                     commented_out_input_csv_rows_present = False
                     if csv_start_row > 0:
-                        ctx["log"].info("Starting to read CSV file at row " + str(csv_start_row + 1))
+                        ctx["log"].info(
+                            "Starting to read CSV file at row " + str(csv_start_row + 1)
+                        )
                     if config["csv_stop_row"] is not None:
-                        ctx["log"].info("Stopping reading CSV file at row " + str(config["csv_stop_row"]))
+                        ctx["log"].info(
+                            "Stopping reading CSV file at row "
+                            + str(config["csv_stop_row"])
+                        )
                     for row in itertools.islice(
                         csv_reader, csv_start_row, csv_stop_row
                     ):
@@ -248,16 +276,19 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
 
                         # Skip CSV records whose row numbers are in the list of rows to skip.
                         if row_num in csv_skip_row_numbers:
-                            ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_start_row_skip - csv_stop_row_skip)")
+                            ctx["log"].info(
+                                f"Skipping row {str(row_num + 1)}, (csv_start_row_skip - csv_stop_row_skip)"
+                            )
                             continue
 
                         # If the config file contains a list of IDs to process, skip any rows that don't match.
                         if (
                             len(ids_to_process) > 0
-                            and row[config["id_field"]]
-                            not in ids_to_process
+                            and row[config["id_field"]] not in ids_to_process
                         ):
-                            ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_rows_to_process)")
+                            ctx["log"].info(
+                                f"Skipping row {str(row_num + 1)}, (csv_rows_to_process)"
+                            )
                             continue
 
                         # Apply the "is" and "isnot" csv_row_filters defined above. If the field/value
@@ -268,10 +299,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                                 filter_field,
                                 filter_values,
                             ) in row_filters_isnot.items():
-                                if (
-                                    len(filter_values) > 0
-                                    and filter_field in row
-                                ):
+                                if len(filter_values) > 0 and filter_field in row:
                                     # Split out multiple field values to test each one.
                                     values_in_row_field = [
                                         x.strip()
@@ -279,9 +307,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                                             config["subdelimiter"]
                                         )
                                     ]
-                                    for (
-                                        value_in_row_field
-                                    ) in values_in_row_field:
+                                    for value_in_row_field in values_in_row_field:
                                         if value_in_row_field in filter_values:
                                             filter_out_this_csv_row = True
                                             break
@@ -289,7 +315,9 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                                     # Need to break out from the outer loop too if we are skipping.
                                     break
                         if filter_out_this_csv_row is True:
-                            ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_row_filters 'is')")
+                            ctx["log"].info(
+                                f"Skipping row {str(row_num + 1)}, (csv_row_filters 'is')"
+                            )
                             continue
 
                         # If the field/value combo is not in the 'is' list, skip this row.
@@ -301,10 +329,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                                 filter_out_this_csv_row = (
                                     True  # Must match each filter or we skip
                                 )
-                                if (
-                                    len(filter_values) > 0
-                                    and filter_field in row
-                                ):
+                                if len(filter_values) > 0 and filter_field in row:
                                     # Split out multiple field values to test each one.
                                     values_in_row_field = [
                                         x.strip()
@@ -312,17 +337,14 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                                             config["subdelimiter"]
                                         )
                                     ]
-                                    for (
-                                        value_in_row_field
-                                    ) in values_in_row_field:
-                                        if (
-                                            value_in_row_field.strip()
-                                            in filter_values
-                                        ):
+                                    for value_in_row_field in values_in_row_field:
+                                        if value_in_row_field.strip() in filter_values:
                                             filter_out_this_csv_row = False  # matched so we can proceed to the next filter
                                             break
                             if filter_out_this_csv_row is True:
-                                ctx["log"].info(f"Skipping row {str(row_num + 1)}, (csv_row_filters 'isnot')")
+                                ctx["log"].info(
+                                    f"Skipping row {str(row_num + 1)}, (csv_row_filters 'isnot')"
+                                )
                                 continue
 
                         # All rows that make it this far are valid, so increment the row count.
@@ -330,9 +352,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
 
                         # Remove columns specified in config['ignore_csv_columns'].
                         if len(config["ignore_csv_columns"]) > 0:
-                            for column_to_ignore in config[
-                                "ignore_csv_columns"
-                            ]:
+                            for column_to_ignore in config["ignore_csv_columns"]:
                                 if column_to_ignore in row:
                                     del row[column_to_ignore]
 
@@ -356,9 +376,7 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                             csv_writer.writerow(row)
                         except ValueError as err:
                             if "contains fields not in fieldnames" in str(err):
-                                message = (
-                                    f"CSV file {source_file_path} has a problem on row {row_num}. There is a mismatch between the number of columns in the header row and the number of columns in the data row."
-                                )
+                                message = f"CSV file {source_file_path} has a problem on row {row_num}. There is a mismatch between the number of columns in the header row and the number of columns in the data row."
                                 ctx["log"].error(message)
                                 raise WorkbenchCsvReaderException(message)
                             else:
@@ -375,10 +393,12 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
                         metadata["rows_reordered"] = True
                 # Move the temp file to the cache path, overwriting if it exists.
                 os.replace(temp_path, cache_path)
-                metadata['row_count'] = row_num
-                metadata['field_names'] = csv_reader_fieldnames
-                metadata['has_commented_out_rows'] = commented_out_input_csv_rows_present
-                metadata['fingerprint'] = fingerprint(ctx['config'], source_file_path)
+                metadata["row_count"] = row_num
+                metadata["field_names"] = csv_reader_fieldnames
+                metadata["has_commented_out_rows"] = (
+                    commented_out_input_csv_rows_present
+                )
+                metadata["fingerprint"] = fingerprint(ctx["config"], source_file_path)
             finally:
                 # If we raised an Exception before completing the temp file will exist, so clean it up.
                 if os.path.exists(temp_path):
@@ -386,10 +406,8 @@ def write_preprocessed_csv(ctx: dict, source_file_path: str, cache_path: str, pa
 
         return metadata
     except UnicodeDecodeError:
-        message = (
-            "CSV file " + source_file_path + " must be encoded in ASCII or UTF-8."
-        )
-        ctx['log'].error(message)
+        message = "CSV file " + source_file_path + " must be encoded in ASCII or UTF-8."
+        ctx["log"].error(message)
         raise WorkbenchCsvReaderException(f"Error: {message}")
     except ValueError as err:
         if "contains fields not in fieldnames" in str(err):
@@ -576,7 +594,9 @@ def preprocessor_scripts_csv_row(
     :param path_to_script: string - The absolute path to the preprocessor script.
     :return: string - The preprocessed field data or the original field data if the preprocessor failed.
     """
-    output, return_code = preprocessor_scripts_field_data(ctx["config"], row[field], path_to_script)
+    output, return_code = preprocessor_scripts_field_data(
+        ctx["config"], row[field], path_to_script
+    )
     if return_code == 0:
         preprocessor_input = copy.deepcopy(row[field])
         ctx["log"].info(
@@ -589,7 +609,9 @@ def preprocessor_scripts_csv_row(
         return row[field]
 
 
-def preprocessor_scripts_field_data(config, field_value: str, path_to_script: str) -> tuple:
+def preprocessor_scripts_field_data(
+    config, field_value: str, path_to_script: str
+) -> tuple:
     """Executes a field preprocessor script and returns its output and exit status code. The script
     is passed the field subdelimiter as defined in the config YAML and the field's value, and
     prints a modified vesion of the value (result) back to this function.
@@ -633,7 +655,7 @@ def replace_field_labels_with_names(config: dict, csv_headers: list) -> list:
 
 
 @cached(
-   cache=LFUCache(maxsize=100),
+    cache=LFUCache(maxsize=100),
     key=lambda ctx, entity_type, bundle_type, keys, die: f"{entity_type}-{bundle_type}-{keys}",
 )
 def get_fieldname_map(
@@ -683,8 +705,8 @@ def get_fieldname_map(
         if len(duplicate_labels) > 0:
             if die:
                 message = (
-                        f"Duplicate field labels exist ({', '. join(duplicate_labels)}). To continue, remove the \"csv_headers\" setting "
-                        + "from your configuration file and change your CSV headers from field labels to field machine names."
+                    f"Duplicate field labels exist ({', '. join(duplicate_labels)}). To continue, remove the \"csv_headers\" setting "
+                    + "from your configuration file and change your CSV headers from field labels to field machine names."
                 )
                 raise WorkbenchException(message)
             else:

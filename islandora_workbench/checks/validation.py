@@ -7,12 +7,24 @@ from typing import Union, Any
 
 import edtf_validate.valid_edtf
 
-from islandora_workbench.exceptions import WorkbenchValidationException, WorkbenchValidationWarning
+from islandora_workbench.exceptions import (
+    WorkbenchValidationException,
+    WorkbenchValidationWarning,
+)
 
 from islandora_workbench.utils import value_is_numeric, get_field_vocabularies
-from islandora_workbench.drupal.client import ping_url_alias, get_term_vocab, find_term_in_vocab, \
-    ping_uid, ping_view_endpoint
-from islandora_workbench.drupal.utils import validate_language_code, get_term_id_from_uri, issue_request
+from islandora_workbench.drupal.client import (
+    ping_url_alias,
+    get_term_vocab,
+    find_term_in_vocab,
+    ping_uid,
+    ping_view_endpoint,
+)
+from islandora_workbench.drupal.utils import (
+    validate_language_code,
+    get_term_id_from_uri,
+    issue_request,
+)
 
 
 def validate_geolocation_fields_action(
@@ -31,9 +43,7 @@ def validate_geolocation_fields_action(
         for field_value in delimited_field_values:
             if len(field_value.strip()):
                 if not validate_latlong_value(field_value.strip()):
-                    message = (
-                        f'Value in field "{field_name}" in row with ID {row[config["id_field"]]} ({field_value}) is not a valid lat,long pair.'
-                    )
+                    message = f'Value in field "{field_name}" in row with ID {row[config["id_field"]]} ({field_value}) is not a valid lat,long pair.'
                     raise WorkbenchValidationException(message)
 
 
@@ -53,7 +63,10 @@ def validate_latlong_value(latlong: str) -> bool:
     else:
         return False
 
-def validate_link_fields_action(config: dict, row: dict[Union[str, Any], Union[str, Any]], field_name: str) -> None:
+
+def validate_link_fields_action(
+    config: dict, row: dict[Union[str, Any], Union[str, Any]], field_name: str
+) -> None:
     """Check that values in the given CSV row's link field are valid URLs.
 
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
@@ -67,10 +80,9 @@ def validate_link_fields_action(config: dict, row: dict[Union[str, Any], Union[s
         for field_value in delimited_field_values:
             if len(field_value.strip()):
                 if not validate_link_value(field_value.strip()):
-                    message = (
-                        f'Value in field "{field_name}" in row with ID {row[config["id_field"]]} ({field_value}) is not a valid link.'
-                    )
+                    message = f'Value in field "{field_name}" in row with ID {row[config["id_field"]]} ({field_value}) is not a valid link.'
                     raise WorkbenchValidationException(message)
+
 
 def validate_link_value(link_value: str) -> bool:
     """Validates that the value in 'link_value' starts with either 'http://' or 'https://'
@@ -90,7 +102,10 @@ def validate_link_value(link_value: str) -> bool:
     else:
         return False
 
-def validate_authority_link_value_action(config: dict, authority_sources: list, row: dict, field_name: str) -> None:
+
+def validate_authority_link_value_action(
+    config: dict, authority_sources: list, row: dict, field_name: str
+) -> None:
     """Check that values in the given CSV row's authority link field are valid authority link values.
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
     :param authority_sources: list - The list of authority sources (e.g. lcsh, cash, viaf, etc.) configured for the field.
@@ -103,10 +118,20 @@ def validate_authority_link_value_action(config: dict, authority_sources: list, 
         delimited_field_values = row[field_name].split(config["subdelimiter"])
         for field_value in delimited_field_values:
             if len(field_value.strip()):
-                if not validate_authority_link_value(field_value.strip(), authority_sources):
-                    message = ('Value in field "' + field_name + '" in row with ID "' + row[
-                        config["id_field"]] + '" (' + field_value + ") is not a valid authority link field value.")
+                if not validate_authority_link_value(
+                    field_value.strip(), authority_sources
+                ):
+                    message = (
+                        'Value in field "'
+                        + field_name
+                        + '" in row with ID "'
+                        + row[config["id_field"]]
+                        + '" ('
+                        + field_value
+                        + ") is not a valid authority link field value."
+                    )
                     raise WorkbenchValidationException(message)
+
 
 def validate_authority_link_value(
     authority_link_value: str, authority_sources: list
@@ -134,7 +159,9 @@ def validate_authority_link_value(
 
 
 def validate_node_created_date_action(
-    config: dict, row: dict[Union[str, Any], Union[str, Any]], field_name: str = "created"
+    config: dict,
+    row: dict[Union[str, Any], Union[str, Any]],
+    field_name: str = "created",
 ) -> None:
     """Validate that the value in the "created" field of the given CSV row is in the format used by Drupal's 'created' node property
     Parameters
@@ -247,9 +274,7 @@ def validate_node_uid_action(
     if "uid" in row.values():
         field_value = row["uid"]
         if len(field_value) > 0 and ping_uid(ctx, field_value) is False:
-            message = (
-                f'CSV field "uid" in record with ID {row[ctx["config"]["id_field"]]} contains a user ID "{field_value}" that does not exist in the target Drupal.'
-            )
+            message = f'CSV field "uid" in record with ID {row[ctx["config"]["id_field"]]} contains a user ID "{field_value}" that does not exist in the target Drupal.'
             raise WorkbenchValidationException(message)
 
 
@@ -278,9 +303,7 @@ def validate_typed_relation_field_value_action(
         if len(field_value) == 0:
             continue
         if not re.match("^[0-9a-zA-Z]+:[0-9a-zA-Z]+:.+$", field_value.strip()):
-            message = (
-                f'Value in field "{csv_field_name}" in row with ID {row_id} ({field_value}) does not use the structure required for typed relation fields.'
-            )
+            message = f'Value in field "{csv_field_name}" in row with ID {row_id} ({field_value}) does not use the structure required for typed relation fields.'
             raise WorkbenchValidationException(message)
 
         # Then, check to see if the relator string (the first two parts of the
@@ -290,9 +313,7 @@ def validate_typed_relation_field_value_action(
             typed_relation_value_parts[0] + ":" + typed_relation_value_parts[1]
         )
         if relator_string not in field_definitions[csv_field_name]["typed_relations"]:
-            message = (
-                f'Value in field "{csv_field_name}" in row with ID {row_id} contains a relator ({relator_string}) that is not configured for that field.'
-            )
+            message = f'Value in field "{csv_field_name}" in row with ID {row_id} contains a relator ({relator_string}) that is not configured for that field.'
             raise WorkbenchValidationException(message)
         try:
             if len(vocabularies) > 0:
@@ -317,7 +338,10 @@ def validate_typed_relation_field_value_action(
             raise WorkbenchValidationException(message)
     return new_terms_present
 
-def validate_numeric_field_action(config: dict, field_value: Union[str, float, int], field_name: str, is_decimal: bool) -> None:
+
+def validate_numeric_field_action(
+    config: dict, field_value: Union[str, float, int], field_name: str, is_decimal: bool
+) -> None:
     """Validate that the value(s) in 'field_name' are valid numeric fields.
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
     :param field_value: str, float, or int - The value(s) to validate.
@@ -330,7 +354,14 @@ def validate_numeric_field_action(config: dict, field_value: Union[str, float, i
     for field_value_part in delimited_field_values:
         if len(field_value_part.strip()):
             if not value_is_numeric(field_value_part.strip()):
-                message = ('Value in field "' + field_name + f'" ({field_value}) is not a valid ' + "decimal" if is_decimal else "integer" + " value.")
+                message = (
+                    'Value in field "'
+                    + field_name
+                    + f'" ({field_value}) is not a valid '
+                    + "decimal"
+                    if is_decimal
+                    else "integer" + " value."
+                )
                 raise WorkbenchValidationException(message)
 
 
@@ -631,6 +662,7 @@ def validate_term_name_length(
         message_3 = " Please reduce the term's length to less than 256 characters."
         raise WorkbenchValidationException(message + message_2 + message_3)
 
+
 def validate_edtf_date(date: str) -> bool:
     """Validates that the value in 'date' is a valid EDTF date.
     Parameters
@@ -682,6 +714,7 @@ def validate_edtf_date(date: str) -> bool:
         return True
     else:
         return False
+
 
 def validate_taxonomy_reference_value(
     ctx: dict,
@@ -915,7 +948,9 @@ def validate_taxonomy_reference_value(
                 # If this is a multi-taxonomy field, all term names must be namespaced using the vocab_id:term_name pattern,
                 # regardless of whether config['allow_adding_terms'] is True.
                 if len(this_fields_vocabularies) > 1:
-                    split_field_values = field_value.split(ctx["config"]["subdelimiter"])
+                    split_field_values = field_value.split(
+                        ctx["config"]["subdelimiter"]
+                    )
                     for split_field_value in split_field_values:
                         # Check to see if the namespaced vocab is referenced by this field.
                         [namespace_vocab_id, namespaced_term_name] = (
@@ -1008,6 +1043,7 @@ def validate_taxonomy_reference_value(
 
     return new_term_names_in_csv
 
+
 def validate_required_fields_have_values_action(
     config: dict, required_fields: list, row: dict
 ) -> None:
@@ -1052,16 +1088,22 @@ def validate_input_dir(config: dict) -> None:
         logging.error(message)
         sys.exit("Error: " + message)
 
-def validate_entity_reference_view_endpoints(ctx: dict, csv_column_headers: list) -> None:
+
+def validate_entity_reference_view_endpoints(
+    ctx: dict, csv_column_headers: list
+) -> None:
     """Validate that the entity reference view endpoints specified in the configuration are accessible and that the corresponding CSV columns exist."""
     # Check the configuration that is necessary for enabling use of term names in Entity Reference Views fields.
-    for entity_reference_view_field_name, entity_reference_view_endpoint in ctx["config"].get(
-        "entity_reference_view_endpoints",{}).items():
+    for entity_reference_view_field_name, entity_reference_view_endpoint in (
+        ctx["config"].get("entity_reference_view_endpoints", {}).items()
+    ):
         if entity_reference_view_field_name not in csv_column_headers:
             message = f'CSV column {entity_reference_view_field_name} identified in "entity_reference_view_endpoints" is not in your CSV file.'
             ctx["log"].error(message)
             raise WorkbenchValidationException(message)
-        view_url = f'{ctx["config"]["host"]}/{entity_reference_view_endpoint.lstrip("/")}'
+        view_url = (
+            f'{ctx["config"]["host"]}/{entity_reference_view_endpoint.lstrip("/")}'
+        )
         view_path_status_code = ping_view_endpoint(ctx, view_url)
         if view_path_status_code != 200:
             message = f'Cannot access View REST export configured in "entity_reference_view_endpoints" ({view_url}).'
@@ -1098,7 +1140,9 @@ def validate_media_use_tid(
 
     media_use_terms = str(media_use_tid_value).split(ctx["config"]["subdelimiter"])
     for media_use_term in media_use_terms:
-        if value_is_numeric(media_use_term) is not True and media_use_term.strip().startswith("http"):
+        if value_is_numeric(
+            media_use_term
+        ) is not True and media_use_term.strip().startswith("http"):
             media_use_tid = get_term_id_from_uri(ctx, media_use_term.strip())
             row_id_msg = (
                 f" {message_wording}"
@@ -1191,7 +1235,9 @@ def validate_media_use_tids_in_csv_action(ctx: dict, row: dict) -> None:
         csv_id_field = ctx["config"]["id_field"]
 
     if "media_use_tid" in row:
-        delimited_field_values = row["media_use_tid"].split(ctx["config"]["subdelimiter"])
+        delimited_field_values = row["media_use_tid"].split(
+            ctx["config"]["subdelimiter"]
+        )
         for field_value in delimited_field_values:
             if len(field_value.strip()) > 0:
                 validate_media_use_tid(ctx, field_value, row[csv_id_field])
@@ -1219,9 +1265,9 @@ def validate_media_use_tid_in_additional_files_setting(
             "http"
         ):
             media_use_tid = get_term_id_from_uri(ctx, media_use_tid.strip())
-        elif not value_is_numeric(media_use_tid) and not media_use_tid.strip().startswith(
-            "http"
-        ):
+        elif not value_is_numeric(
+            media_use_tid
+        ) and not media_use_tid.strip().startswith("http"):
             media_use_tid = find_term_in_vocab(
                 ctx, "islandora_media_use", media_use_tid.strip()
             )

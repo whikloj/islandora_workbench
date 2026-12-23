@@ -10,10 +10,21 @@ import requests
 from unidecode import unidecode
 
 from islandora_workbench.exceptions import WorkbenchException
-from islandora_workbench.drupal.utils import download_remote_file, issue_request, set_media_type, get_media_list, \
-    resolve_media_use_term_id, find_file_url_in_media
-from islandora_workbench.utils import ping_remote_file, check_file_exists, get_deduped_file_path, string_is_ascii, \
-    get_file_hash_from_local
+from islandora_workbench.drupal.utils import (
+    download_remote_file,
+    issue_request,
+    set_media_type,
+    get_media_list,
+    resolve_media_use_term_id,
+    find_file_url_in_media,
+)
+from islandora_workbench.utils import (
+    ping_remote_file,
+    check_file_exists,
+    get_deduped_file_path,
+    string_is_ascii,
+    get_file_hash_from_local,
+)
 
 
 def delete_file(config: dict, file_to_delete: Union[str, int]) -> bool:
@@ -24,7 +35,9 @@ def delete_file(config: dict, file_to_delete: Union[str, int]) -> bool:
     if config["standalone_media_url"] is True:
         file_endpoint = f'{config["host"]}/entity/file/{file_to_delete}?_format=json'
     else:
-        file_endpoint = f'{config["host"]}/entity/file/{file_to_delete}/edit?_format=json'
+        file_endpoint = (
+            f'{config["host"]}/entity/file/{file_to_delete}/edit?_format=json'
+        )
 
     file_response = issue_request(config, "DELETE", file_endpoint)
     return file_response.status_code == 204
@@ -65,7 +78,7 @@ def get_file_hash_from_drupal(
     else:
         ctx["log"].warning(
             f"Request to get {algorithm} hash for file {file_uuid} returned a {response.status_code} status code",
-            log_only=True
+            log_only=True,
         )
     return False
 
@@ -164,7 +177,7 @@ def create_file(
         filename = unidecode(filename)
         ctx["log"].warning(
             f"Filename '{original_filename}' contains non-ASCII characters, normalized to '{filename}'.",
-            log_only=True
+            log_only=True,
         )
 
     file_endpoint_path = (
@@ -193,37 +206,44 @@ def create_file(
             file_id = file_json["fid"][0]["value"]
             # For now, we can only validate checksums for files named in the 'file' CSV column.
             # See https://github.com/mjordan/islandora_workbench/issues/307.
-            if ctx["config"]["fixity_algorithm"] is not None and file_fieldname == "file":
+            if (
+                ctx["config"]["fixity_algorithm"] is not None
+                and file_fieldname == "file"
+            ):
                 file_uuid = file_json["uuid"][0]["value"]
                 hash_from_drupal = get_file_hash_from_drupal(
                     ctx, file_uuid, ctx["config"]["fixity_algorithm"]
                 )
-                hash_from_local = get_file_hash_from_local(file_path, ctx["config"]["fixity_algorithm"])
+                hash_from_local = get_file_hash_from_local(
+                    file_path, ctx["config"]["fixity_algorithm"]
+                )
                 if hash_from_drupal == hash_from_local:
                     ctx["log"].info(
                         f'Local and Drupal {ctx["config"]["fixity_algorithm"]} checksums for file "{file_path}" ({hash_from_local}) match.',
-                        log_only=True
+                        log_only=True,
                     )
                 else:
                     ctx["log"].warning(
                         f"local and Drupal checksums for '{file_path}' do not match. See the log for more detail.",
-                        log_message=f'Local and Drupal {ctx["config"]["fixity_algorithm"]} checksums for file "{file_path}" (named in CSV row "{node_csv_row[ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, Drupal: {hash_from_drupal}).'
+                        log_message=f'Local and Drupal {ctx["config"]["fixity_algorithm"]} checksums for file "{file_path}" (named in CSV row "{node_csv_row[ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, Drupal: {hash_from_drupal}).',
                     )
                 if "checksum" in node_csv_row:
                     if hash_from_local == node_csv_row["checksum"].strip():
                         ctx["log"].info(
                             f'Local {ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{file_path}" ({hash_from_local}) match.',
-                            log_only=True
+                            log_only=True,
                         )
                     else:
                         ctx["log"].warning(
                             f"local checksum and value in CSV for '{file_path}' do not match. See the log for more detail.",
-                            log_message=f'Local {ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{file_path}" (named in CSV row "{node_csv_row[ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, CSV: {node_csv_row["checksum"]}).'
+                            log_message=f'Local {ctx["config"]["fixity_algorithm"]} checksum and value in the CSV "checksum" field for file "{file_path}" (named in CSV row "{node_csv_row[ctx["config"]["id_field"]]}") do not match (local: {hash_from_local}, CSV: {node_csv_row["checksum"]}).',
                         )
             if is_remote and ctx["config"]["delete_tmp_upload"] is True:
                 containing_folder = os.path.join(
                     ctx["config"]["temp_dir"],
-                    re.sub("[^A-Za-z0-9]+", "_", node_csv_row[ctx["config"]["id_field"]]),
+                    re.sub(
+                        "[^A-Za-z0-9]+", "_", node_csv_row[ctx["config"]["id_field"]]
+                    ),
                 )
                 try:
                     # E.g., on Windows, "[WinError 32] The process cannot access the file because it is being used by another process"
@@ -235,7 +255,7 @@ def create_file(
         else:
             ctx["log"].error(
                 f'File not created for "{file_path}", POST request to "{file_endpoint_path}" returned an HTTP status code of "{file_response.status_code}" and a response body of {file_response.content}.',
-                log_only=True
+                log_only=True,
             )
             return False
     except requests.exceptions.RequestException as e:
@@ -271,7 +291,7 @@ def download_file_from_drupal(
     else:
         ctx["log"].info(
             f'Path "export_file_directory" ("{ctx["config"]["export_file_directory"]}") already exists.',
-            log_only=True
+            log_only=True,
         )
 
     media_list = get_media_list(ctx, node_id, media_list)
@@ -287,7 +307,9 @@ def download_file_from_drupal(
         return False
 
     url_filename = os.path.basename(urllib.parse.urlparse(file_url).path)
-    downloaded_file_path = os.path.join(ctx["config"]["export_file_directory"], url_filename)
+    downloaded_file_path = os.path.join(
+        ctx["config"]["export_file_directory"], url_filename
+    )
     if os.path.exists(downloaded_file_path):
         downloaded_file_path = get_deduped_file_path(downloaded_file_path)
 
@@ -306,7 +328,7 @@ def download_file_from_drupal(
                 filename_for_logging = os.path.basename(downloaded_file_path)
                 ctx["log"].info(
                     f'File "{filename_for_logging}" downloaded for node {node_id}.',
-                    log_only=True
+                    log_only=True,
                 )
                 return (
                     downloaded_file_path
@@ -316,9 +338,11 @@ def download_file_from_drupal(
             else:
                 ctx["log"].error(
                     f"File download failed for node {node_id}: {file_url} (HTTP {file_download_response.status_code})",
-                    log_only=True
+                    log_only=True,
                 )
                 return False
     except Exception as e:
-        ctx["log"].error(f"File download failed for node {node_id}: {str(e)}", log_only=True)
+        ctx["log"].error(
+            f"File download failed for node {node_id}: {str(e)}", log_only=True
+        )
         return False

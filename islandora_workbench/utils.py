@@ -1,5 +1,7 @@
 """This file contains very low level utility functions. They are not specific to part of the codebase and should not
-depend on any other part of the codebase. They are used by many parts of the codebase and should be kept as generic as possible."""
+depend on any other part of the codebase. They are used by many parts of the codebase and should be kept as generic as possible.
+"""
+
 import collections
 import copy
 import hashlib
@@ -41,6 +43,7 @@ def file_is_utf8(file_path: str) -> bool:
         except UnicodeDecodeError:
             return False
 
+
 def execute_subprocess_script(config: dict, path_to_script: str, *args) -> tuple:
     """Generalized function to execute a subprocess script with the given configuration and parameters.
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
@@ -51,7 +54,9 @@ def execute_subprocess_script(config: dict, path_to_script: str, *args) -> tuple
     subdelimiter = config["subdelimiter"]
     *interpreter, script = path_to_script.split(" ")
     cmd = subprocess.Popen(
-        [*interpreter, script, subdelimiter, *list(args)], stdout=subprocess.PIPE, )
+        [*interpreter, script, subdelimiter, *list(args)],
+        stdout=subprocess.PIPE,
+    )
     result, stderrdata = cmd.communicate()
     result = result.decode().strip()
 
@@ -227,7 +232,9 @@ def get_file_hash_from_local(file_path: str, algorithm: str) -> Union[bool, str]
         return False
 
 
-def check_for_required_config_keys(config: list, required_keys: tuple[str, ...], throw_exception: bool = False):
+def check_for_required_config_keys(
+    config: list, required_keys: tuple[str, ...], throw_exception: bool = False
+):
     """Check that the config file has all required keys.
     Parameters:
         config: (list) The configuration settings defined by workbench_config.get_config().
@@ -775,7 +782,9 @@ def check_file_exists(ctx: dict, filename: str) -> bool:
         try:
             headers = {"User-Agent": ctx["config"]["user_agent"]}
             cookies = {
-                ctx["config"]["remote_file_cookie_name"]: ctx["config"]["remote_file_cookie_value"]
+                ctx["config"]["remote_file_cookie_name"]: ctx["config"][
+                    "remote_file_cookie_value"
+                ]
             }
 
             head_response = requests.head(
@@ -849,10 +858,14 @@ def parents_first_order(ids: list[str], parents: list[str]) -> list[int]:
             if pending_parents[c] == 0:
                 heapq.heappush(ready, c)
 
-    if len(order) != len(parents):  # two rows that are parents of each other, or a row that is its own parent cause a loop
-        stuck = [i + 2 for i, n in enumerate(pending_parents) if n > 0]  # +2: header is line 1
+    if len(order) != len(
+        parents
+    ):  # two rows that are parents of each other, or a row that is its own parent cause a loop
+        stuck = [
+            i + 2 for i, n in enumerate(pending_parents) if n > 0
+        ]  # +2: header is line 1
         raise WorkbenchException(
-            f'Values form a loop; CSV lines involved: {stuck[:20]}'
+            f"Values form a loop; CSV lines involved: {stuck[:20]}"
         )
     return order
 
@@ -870,7 +883,11 @@ def ping_remote_file(ctx: dict, url: str) -> int:
     int: Status code of the remote URL
     """
     headers = {"User-Agent": ctx["config"]["user_agent"]}
-    cookies = {ctx["config"]["remote_file_cookie_name"]: ctx["config"]["remote_file_cookie_value"]}
+    cookies = {
+        ctx["config"]["remote_file_cookie_name"]: ctx["config"][
+            "remote_file_cookie_value"
+        ]
+    }
 
     sections = urllib.parse.urlparse(url)
     try:
@@ -898,7 +915,10 @@ def ping_remote_file(ctx: dict, url: str) -> int:
 
 
 def get_registered_media_extensions(
-    config: dict, media_bundle: str, media_field_definitions: dict, field_name_filter: Union[str, None] = None
+    config: dict,
+    media_bundle: str,
+    media_field_definitions: dict,
+    field_name_filter: Union[str, None] = None,
 ) -> dict:
     """For the given media bundle, gets a list of file extensions registered in Drupal's
     "Allowed file extensions" configuration for each field that has this setting.
@@ -1010,7 +1030,9 @@ def get_additional_files_config(config: dict) -> dict:
     return additional_files_entries
 
 
-def get_field_vocabularies(field_definitions: dict, field_name: str) -> Union[list, bool]:
+def get_field_vocabularies(
+    field_definitions: dict, field_name: str
+) -> Union[list, bool]:
     """Gets IDs of vocabularies linked from the current field (could be more than one).
     Parameters
     :param field_definitions: dict - The field definitions.
@@ -1041,6 +1063,7 @@ def get_page_title_from_template(config: dict, parent_title: str, weight: str) -
     )
     return page_title
 
+
 def workbench_command(config: dict, config_file: str, *extras):
     """Returns a command string that can be used to run the workbench with the given config file and any extra arguments.
     :param config: dict - The configuration settings defined by workbench_config.get_config().
@@ -1048,7 +1071,14 @@ def workbench_command(config: dict, config_file: str, *extras):
     :param extras: tuple - Any extra arguments to pass to the workbench command.
     :return: list - A list of command arguments that can be used to run the workbench.
     """
-    return [config.get("path_to_python", sys.executable), "-m", "islandora_workbench", "--config", config_file] + list(extras)
+    return [
+        config.get("path_to_python", sys.executable),
+        "-m",
+        "islandora_workbench",
+        "--config",
+        config_file,
+    ] + list(extras)
+
 
 def convert_list_of_single_key_dicts_to_dict(list_of_dicts: list) -> dict:
     """Converts a list of single-key dictionaries to a single dictionary.
@@ -1060,8 +1090,12 @@ def convert_list_of_single_key_dicts_to_dict(list_of_dicts: list) -> dict:
         if len(d) == 1:
             key, value = next(iter(d.items()))
             if key in result_dict:
-                raise ValueError(f"Duplicate key '{key}' found in the list of dictionaries.")
+                raise ValueError(
+                    f"Duplicate key '{key}' found in the list of dictionaries."
+                )
             result_dict[key] = value
         else:
-            raise ValueError("Each dictionary in the list must have exactly one key-value pair.")
+            raise ValueError(
+                "Each dictionary in the list must have exactly one key-value pair."
+            )
     return result_dict

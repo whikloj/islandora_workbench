@@ -25,8 +25,14 @@ from islandora_workbench.drupal import client
 from islandora_workbench.config import WorkbenchConfig
 from islandora_workbench.drupal.utils import issue_request
 from islandora_workbench.internal import ResponseTimeTracker
-from tests.workbench_test_class import (WorkbenchTest, collect_nids_from_create_output, cleanup_paths,
-                                        WB_INTEGRATION_TEST_HOST, run_workbench, TestReporter)
+from tests.workbench_test_class import (
+    WorkbenchTest,
+    collect_nids_from_create_output,
+    cleanup_paths,
+    WB_INTEGRATION_TEST_HOST,
+    run_workbench,
+    TestReporter,
+)
 
 
 class TestCreate(WorkbenchTest):
@@ -173,7 +179,9 @@ class TestCreateWithMaxNodeTitleLength(WorkbenchTest):
             assert re.search(
                 r'"This here title is 36 chars lo" .record 05', output_lines
             )
-            assert re.search(r'"This title is 28 chars long\." .record 06', output_lines)
+            assert re.search(
+                r'"This title is 28 chars long\." .record 06', output_lines
+            )
             assert (
                 len(nids) == 6
             ), f"Expected 6 nodes to be created, but got {len(nids)}"
@@ -361,9 +369,7 @@ class TestCreateWithNewTypedRelation(WorkbenchTest):
         try:
             assert len(nids) == 1
 
-            term_id = client.find_term_in_vocab(
-                context, "person", "Kirk, James T."
-            )
+            term_id = client.find_term_in_vocab(context, "person", "Kirk, James T.")
             assert term_id is not False
 
             term_endpoint = (
@@ -445,12 +451,8 @@ class TestDelete(WorkbenchTest):
             nids_to_delete_file_path,
             nids_to_delete_file_path + ".preprocessed",
             create_config_file_path,
-            os.path.join(
-                self.tests_dir, "assets", "delete_test", "rollback.csv"
-            ),
-            os.path.join(
-                self.tests_dir, "assets", "delete_test", "rollback.yml"
-            )
+            os.path.join(self.tests_dir, "assets", "delete_test", "rollback.csv"),
+            os.path.join(self.tests_dir, "assets", "delete_test", "rollback.yml"),
         )
 
     def test_delete(self, setup_nodes):
@@ -879,7 +881,7 @@ class TestSecondaryTask(WorkbenchTest):
                     "assets",
                     "secondary_task_test",
                     "rollback.yml",
-                )
+                ),
             )
 
 
@@ -1473,7 +1475,7 @@ class TestAdditionalFilesAddMediaAllowMissingFiles(WorkbenchTest):
                 "assets",
                 "allow_missing_files_test",
                 "rollback.yml",
-            )
+            ),
         )
 
     def test_false(self, setup_nodes):

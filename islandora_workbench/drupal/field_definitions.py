@@ -4,7 +4,11 @@ from typing import Optional
 from cachetools import cached, LFUCache
 from cachetools.keys import hashkey
 
-from islandora_workbench.drupal.client import get_entity_field_config, get_entity_field_storage, get_entity_fields
+from islandora_workbench.drupal.client import (
+    get_entity_field_config,
+    get_entity_field_storage,
+    get_entity_fields,
+)
 from islandora_workbench.utils import integration_supports_field_bundle
 
 
@@ -121,7 +125,12 @@ def parse_field_definition(
     return field_definitions
 
 
-@cached(cache=LFUCache(maxsize=128), key=lambda ctx, entity_type, bundle_type, node_max_length=None: hashkey(entity_type, bundle_type, ctx["config"].get("max_node_title_length", 255)))
+@cached(
+    cache=LFUCache(maxsize=128),
+    key=lambda ctx, entity_type, bundle_type, node_max_length=None: hashkey(
+        entity_type, bundle_type, ctx["config"].get("max_node_title_length", 255)
+    ),
+)
 def get_field_definitions(
     ctx: dict, entity_type: str, bundle_type: str, node_max_length: Optional[int] = None
 ) -> dict:
@@ -161,9 +170,7 @@ def get_field_definitions(
         field_key = "name"
 
     fields = get_entity_fields(ctx, entity_type, bundle_type)
-    field_definitions = parse_field_definition(
-        ctx, fields, entity_type, bundle_type
-    )
+    field_definitions = parse_field_definition(ctx, fields, entity_type, bundle_type)
 
     if entity_type != "paragraph":
         # Paragraphs don't seem to need this field defined.
@@ -178,6 +185,5 @@ def get_field_definitions(
             "handler": None,
             "handler_settings": None,
         }
-
 
     return field_definitions

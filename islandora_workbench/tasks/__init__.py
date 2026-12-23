@@ -38,9 +38,13 @@ def get_task(ctx: dict) -> Task:
         task = task_registry[task_name]
         task_module = task.rsplit(".", 1)[0]
         # Dynamically import the module and get the task class
-        task_impl = getattr(importlib.import_module(task_module), task.rsplit(".", 1)[1])
+        task_impl = getattr(
+            importlib.import_module(task_module), task.rsplit(".", 1)[1]
+        )
         return task_impl(ctx)
     except KeyError as e:
         tasks = sorted(task_registry)
-        ctx["log"].error(f'"task" in your configuration file ({task_name}) must be one of {", ".join(tasks)}.')
+        ctx["log"].error(
+            f'"task" in your configuration file ({task_name}) must be one of {", ".join(tasks)}.'
+        )
         raise e

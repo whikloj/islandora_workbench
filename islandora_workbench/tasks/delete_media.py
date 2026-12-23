@@ -30,18 +30,25 @@ class DeleteMediaTask(Task):
         media_delete_status_code = remove_media_and_file(self.ctx, row["media_id"])
         if media_delete_status_code == 204:
             message = (
-                    "Media " + self.ctx["config"]["host"] + "/media/" + str(row["media_id"]) + " and associated file deleted.")
-            self.ctx["log"].info(
-                message,
-                log_only=self.ctx["config"]["progress_bar"]
+                "Media "
+                + self.ctx["config"]["host"]
+                + "/media/"
+                + str(row["media_id"])
+                + " and associated file deleted."
             )
+            self.ctx["log"].info(message, log_only=self.ctx["config"]["progress_bar"])
         else:
-            message = ("Media " + self.ctx["config"]["host"] + "/media/" + str(
-                row["media_id"]
-                ) + " and associated file not deleted.")
+            message = (
+                "Media "
+                + self.ctx["config"]["host"]
+                + "/media/"
+                + str(row["media_id"])
+                + " and associated file not deleted."
+            )
             self.ctx["log"].error(
                 message + " See log for more information.",
-                log_message=message + f" HTTP response code {media_delete_status_code}."
+                log_message=message
+                + f" HTTP response code {media_delete_status_code}.",
             )
 
         if self.ctx["config"]["progress_bar"] is True:

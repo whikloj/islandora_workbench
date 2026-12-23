@@ -11,12 +11,19 @@ from islandora_workbench.drupal.file import download_file_from_drupal
 from islandora_workbench.drupal.utils import issue_request, get_media_list
 from islandora_workbench.drupal.fields import serialize_field_json
 from islandora_workbench.drupal.media import get_media_file_url
-from islandora_workbench.drupal.node import get_nid_from_url_alias, get_node_field_values, ping_node
+from islandora_workbench.drupal.node import (
+    get_nid_from_url_alias,
+    get_node_field_values,
+    ping_node,
+)
 from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.external_scripts import execute_entity_post_task_script
 from progress_bar import InitBar
 
-from islandora_workbench.utils import value_is_numeric, convert_list_of_single_key_dicts_to_dict
+from islandora_workbench.utils import (
+    value_is_numeric,
+    convert_list_of_single_key_dicts_to_dict,
+)
 
 
 class WorkbenchExportBase:
@@ -24,7 +31,9 @@ class WorkbenchExportBase:
         self.context = ctx
         self.config = ctx["config"]
         self.log = ctx["log"]
-        self.field_definitions = get_field_definitions(ctx, "node", ctx["config"]["content_type"])
+        self.field_definitions = get_field_definitions(
+            ctx, "node", ctx["config"]["content_type"]
+        )
         self.required_fields = [
             "created",
             "changed",
@@ -35,7 +44,11 @@ class WorkbenchExportBase:
             "node_id",
         ]
         self.seen_nids = set()
-        self.pbar = ctx.get("progress_bar", InitBar()) if self.config.get("progress_bar") else None
+        self.pbar = (
+            ctx.get("progress_bar", InitBar())
+            if self.config.get("progress_bar")
+            else None
+        )
 
     @staticmethod
     def deduplicate_list(input_list: list) -> list:
@@ -239,7 +252,9 @@ class WorkbenchExportBase:
                     node_json,
                 )
                 if post_task_return_code == 0:
-                    self.log.info(f"Post node export script {command} executed successfully.")
+                    self.log.info(
+                        f"Post node export script {command} executed successfully."
+                    )
                 else:
                     self.log.error(f"Post node export script {command} failed.")
 
@@ -306,7 +321,7 @@ class CSVExporter(WorkbenchExportBase):
         if not ping_node(self.context, node_id):
             self.log.warning(
                 f"Node {node_id} not found/accessible, skipping export.",
-                log_only=self.config.get("progress_bar", False)
+                log_only=self.config.get("progress_bar", False),
             )
             return None
 
@@ -319,7 +334,7 @@ class CSVExporter(WorkbenchExportBase):
         if not response["success"]:
             self.log.warning(
                 f"Error retrieving node {node_id}: HTTP {response['status_code']}",
-                log_only=self.config.get("progress_bar", False)
+                log_only=self.config.get("progress_bar", False),
             )
             return None
 
@@ -465,13 +480,17 @@ class ViewExporter(WorkbenchExportBase):
                 "uid",
                 "url_alias",
             ]
-            fields += [f for f in self.config["export_csv_field_list"] if f not in fields]
+            fields += [
+                f for f in self.config["export_csv_field_list"] if f not in fields
+            ]
         else:
             fields = [
                 "node_id",
                 "title",
             ]
-            fields += [f for f in self.field_definitions.keys() if f.startswith("field_")]
+            fields += [
+                f for f in self.field_definitions.keys() if f.startswith("field_")
+            ]
 
         if self.needs_file_column():
             fields.append("file")
@@ -592,11 +611,11 @@ class ViewExporter(WorkbenchExportBase):
             page_nids = collections.Counter(self.page_node_ids(nodes))
             if page_nids == previous_page_nids:
                 self.log.warning(
-                    f"Stopped reading the View at page {page} because it returned the same " \
-                    + f"{len(nodes)} node(s) as the page before it. The View display probably " \
-                    + "has no pager, so it ignores ?page and only its first page of results " \
+                    f"Stopped reading the View at page {page} because it returned the same "
+                    + f"{len(nodes)} node(s) as the page before it. The View display probably "
+                    + "has no pager, so it ignores ?page and only its first page of results "
                     + "was exported.",
-                    log_only=True
+                    log_only=True,
                 )
                 break
             previous_page_nids = page_nids

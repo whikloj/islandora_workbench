@@ -19,7 +19,7 @@ from tests.workbench_test_class import (
     collect_nids_from_create_output,
     cleanup_paths,
     WB_INTEGRATION_TEST_HOST,
-    run_workbench
+    run_workbench,
 )
 
 
@@ -41,7 +41,11 @@ class TestExecuteBootstrapScript(WorkbenchTest):
         script_path = os.path.join(
             self.tests_dir, "assets", "execute_bootstrap_script_test", "script.py"
         )
-        yield {"config_file_path": config_file_path, "script_path": script_path, "configuration": configuration}
+        yield {
+            "config_file_path": config_file_path,
+            "script_path": script_path,
+            "configuration": configuration,
+        }
 
         cleanup_paths(
             config_file_path,
@@ -64,9 +68,7 @@ class TestExecuteBootstrapScript(WorkbenchTest):
         config["show_bootstrap_script_output"] = False
         # 3 tokens: interpreter + flag + script.
         command = f"{sys.executable} -u {setup_nodes['script_path']}"
-        output, return_code = external_scripts.execute_bootstrap_script(
-            config, command
-        )
+        output, return_code = external_scripts.execute_bootstrap_script(config, command)
         assert output.strip() == "Hello"
 
 

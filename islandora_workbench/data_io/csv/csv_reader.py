@@ -1,8 +1,13 @@
 import csv
 from typing import Union, Any, Optional
 
-from islandora_workbench.data_io.csv.csv_cache import get_source_file_path, get_csv_cache_path, read_meta, \
-    write_meta_sidecar, fingerprint
+from islandora_workbench.data_io.csv.csv_cache import (
+    get_source_file_path,
+    get_csv_cache_path,
+    read_meta,
+    write_meta_sidecar,
+    fingerprint,
+)
 from islandora_workbench.data_io.csv.csv_process import write_preprocessed_csv
 
 
@@ -11,10 +16,12 @@ class CsvReader:
 
     path: str  # Path to the preprocessed CSV file to read.
     meta: dict  # Metadata about the CSV file, including field names and row count.
-    _rows: Union[list[Any], None]  # Cached rows of the CSV file, if they have been read into memory.
+    _rows: Union[
+        list[Any], None
+    ]  # Cached rows of the CSV file, if they have been read into memory.
     _limit: int  # Maximum number of rows to cache in memory.
 
-    def __init__(self, path, meta, max_cached_rows: int=200000):
+    def __init__(self, path, meta, max_cached_rows: int = 200000):
         self.path = path
         self.meta = meta
         self._rows = None
@@ -25,9 +32,9 @@ class CsvReader:
         """Open a CSV file and return a CsvReader instance, loading or creating a sidecar file as needed."""
         source_path = get_source_file_path(ctx)
         path, meta = load_or_create(ctx, source_path, parent_field)
-        meta["delimiter"] = ctx['config'].get("delimiter", ",")
-        if "max_cached_rows" in ctx['config']:
-            return cls(path, meta, max_cached_rows=ctx['config']["max_cached_rows"])
+        meta["delimiter"] = ctx["config"].get("delimiter", ",")
+        if "max_cached_rows" in ctx["config"]:
+            return cls(path, meta, max_cached_rows=ctx["config"]["max_cached_rows"])
         return cls(path, meta)
 
     @property
@@ -61,8 +68,9 @@ class CsvReader:
             yield from csv.DictReader(fh, delimiter=self.meta["delimiter"])
 
 
-
-def load_or_create(ctx: dict, source_file_path: str, parent_field: Optional[str] = None) -> tuple[str, dict]:
+def load_or_create(
+    ctx: dict, source_file_path: str, parent_field: Optional[str] = None
+) -> tuple[str, dict]:
     """Load or create a preprocessed CSV and its sidecar file for the given source file.
 
     :param ctx: dict - The context dictionary.
@@ -71,13 +79,15 @@ def load_or_create(ctx: dict, source_file_path: str, parent_field: Optional[str]
     :return: tuple[str, dict] - A tuple containing the path to the sidecar file and its contents.
     :raise FileNotFoundError: If the source file does not exist or is unreadable or the file specified in the "csv_rows_to_process" config setting cannot be found.
     """
-    cache_path = get_csv_cache_path(ctx['config'], source_file_path)
+    cache_path = get_csv_cache_path(ctx["config"], source_file_path)
     sidecar_file_path = cache_path + ".sidecar.json"
 
     meta = read_meta(sidecar_file_path)
-    if meta and meta["fingerprint"] == fingerprint(ctx['config'], source_file_path):
+    if meta and meta["fingerprint"] == fingerprint(ctx["config"], source_file_path):
         return cache_path, meta  # cache hit
 
-    meta = write_preprocessed_csv(ctx, source_file_path, cache_path, parent_field=parent_field)
+    meta = write_preprocessed_csv(
+        ctx, source_file_path, cache_path, parent_field=parent_field
+    )
     write_meta_sidecar(sidecar_file_path, meta)
     return cache_path, meta

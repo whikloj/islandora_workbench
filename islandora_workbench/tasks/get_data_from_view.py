@@ -15,7 +15,11 @@ class GetDataFromViewTask(Task):
     required_config_keys = ("task", "host", "username", "password", "view_path")
 
     def general_checks(self):
-        view_parameters = "&".join(self.ctx["config"]["view_parameters"]) if "view_parameters" in self.config_keys else ""
+        view_parameters = (
+            "&".join(self.ctx["config"]["view_parameters"])
+            if "view_parameters" in self.config_keys
+            else ""
+        )
 
         view_url = f'{self.ctx["config"]["host"]}/{self.ctx["config"]["view_path"].lstrip(" / ")}?page=0&{view_parameters}'
 
@@ -34,8 +38,11 @@ class GetDataFromViewTask(Task):
                 try:
                     os.mkdir(self.ctx["config"]["export_file_directory"])
                 except Exception as e:
-                    message = ('Path in configuration option "export_file_directory" ("' + self.ctx["config"][
-                        "export_file_directory"] + '") is not writable.')
+                    message = (
+                        'Path in configuration option "export_file_directory" ("'
+                        + self.ctx["config"]["export_file_directory"]
+                        + '") is not writable.'
+                    )
                     self.ctx["log"].error(message + " " + str(e))
                     raise WorkbenchValidationException(message)
 
@@ -50,7 +57,9 @@ class GetDataFromViewTask(Task):
         else:
             csv_file_path = os.path.join(
                 self.ctx["config"]["input_dir"],
-                os.path.splitext(os.path.basename(self.ctx["config"]["config_file"]))[0] + ".csv_file_with_data_from_view", )
+                os.path.splitext(os.path.basename(self.ctx["config"]["config_file"]))[0]
+                + ".csv_file_with_data_from_view",
+            )
 
         with open(csv_file_path, "a") as csv_file_path_file:
             if not csv_file_path_file.writable():
@@ -68,10 +77,11 @@ class GetDataFromViewTask(Task):
         if self.ctx["config"]["perform_soft_checks"] is True:
             always_review_log_message = '"perform_soft_checks" is enabled so you need to review your log for errors despite the "OK" reports above.'
         else:
-            always_review_log_message = " However, you should review your Workbench log after running --check."
+            always_review_log_message = (
+                " However, you should review your Workbench log after running --check."
+            )
         config_and_data_appear_to_be_valid_message = f"Configuration and input data appear to be valid.\n{always_review_log_message}"
         self.ctx["log"].info(config_and_data_appear_to_be_valid_message)
-
 
     def row_checks(self, row: Union[dict, str], row_number: int):
         # Not using a CSV, so not checking each row.

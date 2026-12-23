@@ -8,21 +8,39 @@ class at the bottom of this file to include the new field type and its correspon
 by workbench and workbench_utils.py to instantiate the correct class for each field type.
 
 """
+
 import json
 import os
 import re
 from typing import Union, Literal
 
-from islandora_workbench.checks.validation import validate_latlong_value, validate_edtf_date, validate_link_value, \
-    validate_authority_link_value, validate_media_track_value
-from islandora_workbench.drupal.client import get_term_vocab, get_term_name, find_term_in_vocab, send_to_term_endpoint
+from islandora_workbench.checks.validation import (
+    validate_latlong_value,
+    validate_edtf_date,
+    validate_link_value,
+    validate_authority_link_value,
+    validate_media_track_value,
+)
+from islandora_workbench.drupal.client import (
+    get_term_vocab,
+    get_term_name,
+    find_term_in_vocab,
+    send_to_term_endpoint,
+)
 from islandora_workbench.drupal.field_definitions import get_field_definitions
 from islandora_workbench.drupal.utils import issue_request, get_term_id_from_uri
 from islandora_workbench.drupal.node import ping_node
 from islandora_workbench.exceptions import WorkbenchException
-from islandora_workbench.utils import value_is_numeric, split_link_string, split_media_track_string, \
-    split_authority_link_string, split_typed_relation_string, split_geolocation_string, truncate_csv_value, \
-    deduplicate_field_values
+from islandora_workbench.utils import (
+    value_is_numeric,
+    split_link_string,
+    split_media_track_string,
+    split_authority_link_string,
+    split_typed_relation_string,
+    split_geolocation_string,
+    truncate_csv_value,
+    deduplicate_field_values,
+)
 
 
 class WorkbenchField:
@@ -60,7 +78,9 @@ class WorkbenchField:
         if not row[field_name]:
             return entity
 
-        id_field = row.get(ctx["config"].get("id_field", "not_applicable"), "not_applicable")
+        id_field = row.get(
+            ctx["config"].get("id_field", "not_applicable"), "not_applicable"
+        )
         subvalues = self.split_string(
             ctx["config"], row[field_name]
         )  # Split string into list of values
@@ -239,7 +259,9 @@ class SimpleField(WorkbenchField):
         else:
             text_format = ctx["config"]["text_format_id"]
 
-        id_field = row.get(ctx["config"].get("id_field", "not_applicable"), "not_applicable")
+        id_field = row.get(
+            ctx["config"].get("id_field", "not_applicable"), "not_applicable"
+        )
         field_values = []
         subvalues = str(row[field_name]).split(ctx["config"]["subdelimiter"])
         subvalues = self.remove_invalid_values(
@@ -927,11 +949,16 @@ class EntityReferenceField(WorkbenchField):
         if not row[field_name]:
             return entity
 
-        id_field = row.get(ctx["config"].get("id_field", "not_applicable"), "not_applicable")
+        id_field = row.get(
+            ctx["config"].get("id_field", "not_applicable"), "not_applicable"
+        )
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
-            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[
-                field_name] else []
+            field_vocabs = (
+                field_definitions[field_name]["vocabularies"]
+                if "vocabularies" in field_definitions[field_name]
+                else []
+            )
             prepared_tids = []
             delimited_values = str(row[field_name]).split(ctx["config"]["subdelimiter"])
             for delimited_value in delimited_values:
@@ -1021,8 +1048,11 @@ class EntityReferenceField(WorkbenchField):
 
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
-            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[
-                field_name] else []
+            field_vocabs = (
+                field_definitions[field_name]["vocabularies"]
+                if "vocabularies" in field_definitions[field_name]
+                else []
+            )
             prepared_tids = []
             delimited_values = str(row[field_name]).split(ctx["config"]["subdelimiter"])
             for delimited_value in delimited_values:
@@ -1180,11 +1210,17 @@ class TypedRelationField(WorkbenchField):
         if not row[field_name]:
             return entity
 
-        id_field = row.get(ctx["config"].get("id_field", "not_applicable"), "not_applicable")
+        id_field = row.get(
+            ctx["config"].get("id_field", "not_applicable"), "not_applicable"
+        )
         # Currently only supports Typed Relation taxonomy entities.
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
-            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[field_name] else []
+            field_vocabs = (
+                field_definitions[field_name]["vocabularies"]
+                if "vocabularies" in field_definitions[field_name]
+                else []
+            )
             field_values = []
             subvalues = split_typed_relation_string(
                 ctx["config"], row[field_name], target_type
@@ -1259,7 +1295,11 @@ class TypedRelationField(WorkbenchField):
         # todo: explicitly check and fail for non-supported entity types.
         if field_definitions[field_name]["target_type"] == "taxonomy_term":
             target_type = "taxonomy_term"
-            field_vocabs = field_definitions[field_name]["vocabularies"] if "vocabularies" in field_definitions[field_name] else []
+            field_vocabs = (
+                field_definitions[field_name]["vocabularies"]
+                if "vocabularies" in field_definitions[field_name]
+                else []
+            )
 
         cardinality = int(field_definitions[field_name].get("cardinality", -1))
         if ctx["config"]["update_mode"] == "replace":
@@ -1480,7 +1520,7 @@ class AuthorityLinkField(WorkbenchField):
             else:
                 ctx["log"].warning(
                     f'Value "{subvalue}" in field "{field_name}" is not a valid Authority Link field value.',
-                    log_only=True
+                    log_only=True,
                 )
         return valid_values
 
@@ -1618,12 +1658,7 @@ class MediaTrackField(WorkbenchField):
         """
         valid_values = list()
         for subvalue in values:
-            if (
-                validate_media_track_value(
-                    subvalue
-                )
-                is True
-            ):
+            if validate_media_track_value(subvalue) is True:
                 valid_values.append(subvalue)
             else:
                 message = (
@@ -1725,7 +1760,9 @@ class EntityReferenceRevisionsField(WorkbenchField):
         if not row[field_name]:
             ctx["log"].warning(f'Did not find "{field_name}" in row.')
             return entity
-        id_field = row.get(ctx["config"].get("id_field", "not_applicable"), "not_applicable")
+        id_field = row.get(
+            ctx["config"].get("id_field", "not_applicable"), "not_applicable"
+        )
 
         # This field *can* reference nodes, taxonomy terms, and media, but workbench
         # only supports paragraphs for now.
@@ -1734,7 +1771,8 @@ class EntityReferenceRevisionsField(WorkbenchField):
 
         # We allow fields to overide the global subdelimiter.
         paragraph_configs = (
-            ctx["config"].get("paragraph_fields", {})
+            ctx["config"]
+            .get("paragraph_fields", {})
             .get(field_definitions[field_name]["entity_type"], {})
             .get(field_name, {})
         )
@@ -1788,7 +1826,9 @@ class EntityReferenceRevisionsField(WorkbenchField):
             for p_field, value in paragraph.items():
                 # This certainly isn't DRY, but here we go.
 
-                field = WorkbenchFieldFactory.get_field_handler(self.paragraph_field_definitions[paragraph_type].get(p_field))
+                field = WorkbenchFieldFactory.get_field_handler(
+                    self.paragraph_field_definitions[paragraph_type].get(p_field)
+                )
                 paragraph = field.create(
                     ctx["config"],
                     self.paragraph_field_definitions[paragraph_type],
@@ -1918,7 +1958,8 @@ class EntityReferenceRevisionsField(WorkbenchField):
 
         # We allow fields to overide the global subdelimiter.
         paragraph_configs = (
-            ctx["config"].get("paragraph_fields", {})
+            ctx["config"]
+            .get("paragraph_fields", {})
             .get(field_definitions[field_name]["entity_type"], {})
             .get(field_name, {})
         )
@@ -2166,9 +2207,7 @@ def serialize_field_json(
     return csv_field_data
 
 
-def get_required_bundle_fields(
-    ctx: dict, entity_type: str, bundle_type: str
-) -> list:
+def get_required_bundle_fields(ctx: dict, entity_type: str, bundle_type: str) -> list:
     """Gets a list of required fields for the given bundle type.
 
     Parameters
@@ -2227,9 +2266,16 @@ def prepare_term_id(
     """
     term = str(term)
     term = term.strip()
-    if value_is_numeric(term) and field_name not in ctx["config"]["columns_with_term_names"]:
+    if (
+        value_is_numeric(term)
+        and field_name not in ctx["config"]["columns_with_term_names"]
+    ):
         return term
-    entity_reference_view_endpoints = ctx["config"]["entity_reference_view_endpoints"] if "entity_reference_view_endpoints" in ctx["config"] else {}
+    entity_reference_view_endpoints = (
+        ctx["config"]["entity_reference_view_endpoints"]
+        if "entity_reference_view_endpoints" in ctx["config"]
+        else {}
+    )
     if not entity_reference_view_endpoints and len(vocab_ids) == 0:
         return None
     # Special case: if the term starts with 'http', assume it's a Linked Data URI
@@ -2269,9 +2315,7 @@ def prepare_term_id(
                 )
                 return None
         else:
-            response = issue_request(
-                ctx, "GET", endpoint + "?name=" + term, headers
-            )
+            response = issue_request(ctx, "GET", endpoint + "?name=" + term, headers)
             if response.status_code == 200:
                 term_response_body = response.json()
                 if term_response_body:
@@ -2350,7 +2394,12 @@ def ping_term(ctx: dict, term_id: str) -> bool:
         Returns True if HTTP status code returned is 200, if not False is returned.
     """
 
-    url = ctx["config"]["host"] + "/taxonomy/term/" + str(term_id).strip() + "?_format=json"
+    url = (
+        ctx["config"]["host"]
+        + "/taxonomy/term/"
+        + str(term_id).strip()
+        + "?_format=json"
+    )
     response = issue_request(ctx, "GET", url)
     if response.status_code == 200:
         return True
@@ -2362,7 +2411,11 @@ def ping_term(ctx: dict, term_id: str) -> bool:
 
 
 def find_or_create_term(
-    ctx: dict, vocab_id: str, term_name: str, term_csv_row: Union[dict, None] = None, log_term_create: bool = True
+    ctx: dict,
+    vocab_id: str,
+    term_name: str,
+    term_csv_row: Union[dict, None] = None,
+    log_term_create: bool = True,
 ) -> Union[str, Literal[False]]:
     """Adds a term to the target vocabulary. Returns the new term's ID
     if successful (or if the term already exists) or False if not.
@@ -2407,15 +2460,19 @@ def find_or_create_term(
 
     if len(term_name) > 255:
         truncated_term_name = term_name[:255]
-        message = f'Term "{term_name}" provided in the CSV data exceeds Drupal\'s maximum length of 255 characters.' \
+        message = (
+            f'Term "{term_name}" provided in the CSV data exceeds Drupal\'s maximum length of 255 characters.'
             + f' It has been truncated to "{truncated_term_name}".'
+        )
         ctx["log"].info(message)
         term_name = truncated_term_name
 
     term_field_data = get_term_field_data(ctx, vocab_id, term_name, term_csv_row)
     if term_field_data is False:
         # @todo: Failure details should be logged in get_term_field_data().
-        ctx["log"].warning(f'Unable to create term "{term_name}" because Workbench could not get term field data.')
+        ctx["log"].warning(
+            f'Unable to create term "{term_name}" because Workbench could not get term field data.'
+        )
         return False
 
     # Common values for all terms, simple and complex.
@@ -2497,9 +2554,7 @@ def get_term_field_data(
             # they preceded the children. If they come after the children in the CSV, we create the child
             # term anyway but log that the parent could not be found.
             if "parent" in term_csv_row and len(term_csv_row["parent"].strip()) != 0:
-                parent_tid = find_term_in_vocab(
-                    ctx, vocab_id, term_csv_row["parent"]
-                )
+                parent_tid = find_term_in_vocab(ctx, vocab_id, term_csv_row["parent"])
                 if value_is_numeric(parent_tid):
                     term_field_data["parent"][0]["target_id"] = str(parent_tid)
                 else:

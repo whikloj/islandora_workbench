@@ -83,10 +83,12 @@ class TestSelectQueriesWithHostFilters:
 
     def test_default_host(self):
         config = self.base_config
-        config.update({
-            "csv_id_to_node_id_map_allowed_hosts": ["", "https://foo.info"],
-            "host": "https://foo.info",
-        })
+        config.update(
+            {
+                "csv_id_to_node_id_map_allowed_hosts": ["", "https://foo.info"],
+                "host": "https://foo.info",
+            }
+        )
         self.ctx["config"] = generate_minimal_config(config)
         node_id_map = NodeIdMap(self.ctx)
         try:
@@ -97,10 +99,12 @@ class TestSelectQueriesWithHostFilters:
 
     def test_single_host(self):
         config = self.base_config
-        config.update({
-            "csv_id_to_node_id_map_allowed_hosts": ["https://foo.info"],
-            "host": "https://foo.info",
-        })
+        config.update(
+            {
+                "csv_id_to_node_id_map_allowed_hosts": ["https://foo.info"],
+                "host": "https://foo.info",
+            }
+        )
         self.ctx["config"] = generate_minimal_config(config)
         node_id_map = NodeIdMap(self.ctx)
         try:
@@ -111,13 +115,15 @@ class TestSelectQueriesWithHostFilters:
 
     def test_multiple_hosts(self):
         config = self.base_config
-        config.update({
-            "csv_id_to_node_id_map_allowed_hosts": [
-                "https://foo.info",
-                "https://secondary.info",
-            ],
-            "host": "https://secondary.info",
-        })
+        config.update(
+            {
+                "csv_id_to_node_id_map_allowed_hosts": [
+                    "https://foo.info",
+                    "https://secondary.info",
+                ],
+                "host": "https://secondary.info",
+            }
+        )
         self.ctx["config"] = generate_minimal_config(config)
         node_id_map = NodeIdMap(self.ctx)
         try:
@@ -125,6 +131,7 @@ class TestSelectQueriesWithHostFilters:
             assert len(result) == 13
         finally:
             node_id_map.close()
+
 
 class TestSelectNodeIdQueries:
 
@@ -146,13 +153,14 @@ class TestSelectNodeIdQueries:
             "csv_id_to_node_id_map_path": self.asset_db_path,
         }
 
-
     def test_select_node_id(self):
         config = self.base_config
-        config.update({
-            "csv_id_to_node_id_map_allowed_hosts": ["", "https://foo.info"],
-            "host": "https://foo.info",
-        })
+        config.update(
+            {
+                "csv_id_to_node_id_map_allowed_hosts": ["", "https://foo.info"],
+                "host": "https://foo.info",
+            }
+        )
         self.ctx["config"] = generate_minimal_config(config)
         node_id_map = NodeIdMap(self.ctx)
         try:
@@ -165,10 +173,12 @@ class TestSelectNodeIdQueries:
 
     def test_get_recovery_mode(self):
         config = self.base_config
-        config.update({
-            "csv_id_to_node_id_map_allowed_hosts": ["", "https://secondary.info"],
-            "host": "https://secondary.info",
-        })
+        config.update(
+            {
+                "csv_id_to_node_id_map_allowed_hosts": ["", "https://secondary.info"],
+                "host": "https://secondary.info",
+            }
+        )
         self.ctx["config"] = generate_minimal_config(config)
         node_id_map = NodeIdMap(self.ctx)
         try:
@@ -206,11 +216,13 @@ class TestAddAndRetrieveMappings:
     @pytest.mark.parametrize("query_for_parents", [True, False])
     def test_add_and_retrieve_mapping(self, set_up, query_for_parents):
         config = self.base_config
-        config.update({
-            "query_csv_id_to_node_id_map_for_parents": query_for_parents,
-            "csv_id_to_node_id_map_allowed_hosts": ["", "https://foo.info"],
-            "host": "https://foo.info",
-        })
+        config.update(
+            {
+                "query_csv_id_to_node_id_map_for_parents": query_for_parents,
+                "csv_id_to_node_id_map_allowed_hosts": ["", "https://foo.info"],
+                "host": "https://foo.info",
+            }
+        )
         self.ctx["config"] = generate_minimal_config(config)
         node_id_map = NodeIdMap(self.ctx)
         node_id_map.add_mapping(None, None, "9999", "88888")

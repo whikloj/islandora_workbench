@@ -7,7 +7,10 @@ from typing import Union
 import requests
 
 from islandora_workbench.drupal.utils import get_term_id_from_uri, issue_request
-from islandora_workbench.utils import value_is_numeric, integration_supports_field_bundle
+from islandora_workbench.utils import (
+    value_is_numeric,
+    integration_supports_field_bundle,
+)
 
 
 def create_node(ctx: dict, node_data: dict) -> tuple[dict, dict]:
@@ -30,11 +33,11 @@ def create_node(ctx: dict, node_data: dict) -> tuple[dict, dict]:
 
     ctx["log"].error(
         "Problem creating node in Drupal. See log for details.",
-        log_message=f"Problem in islandora_workbench.drupal.client::create_node: HTTP response code was {node_response.status_code}, response body was {node_response.content}"
+        log_message=f"Problem in islandora_workbench.drupal.client::create_node: HTTP response code was {node_response.status_code}, response body was {node_response.content}",
     )
     ctx["log"].error(
-        f"JSON request body used in previous POST to \"{node_endpoint}\" was {node_data}.",
-        log_only=True
+        f'JSON request body used in previous POST to "{node_endpoint}" was {node_data}.',
+        log_only=True,
     )
     return {}, response_dict
 
@@ -61,11 +64,11 @@ def update_node(ctx: dict, node_id: Union[int, str], node_data: dict) -> dict:
 
     ctx["log"].error(
         "Problem updating node in Drupal. See log for details.",
-        log_message=f"Problem in islandora_workbench.drupal.client::update_node: HTTP response code was {node_response.status_code}, response body was {node_response.content}"
+        log_message=f"Problem in islandora_workbench.drupal.client::update_node: HTTP response code was {node_response.status_code}, response body was {node_response.content}",
     )
     ctx["log"].error(
-        f"JSON request body used in previous PATCH to \"{node_endpoint}\" was {node_data}.",
-        log_only=True
+        f'JSON request body used in previous PATCH to "{node_endpoint}" was {node_data}.',
+        log_only=True,
     )
     return response_dict
 
@@ -120,6 +123,7 @@ def get_media_from_node(ctx: dict, nid: str) -> dict:
         )
         return {}
 
+
 def get_node_media_summary(ctx: dict, nid: str) -> str:
     """Generates a formatted summary of what media a node has.
 
@@ -135,12 +139,19 @@ def get_node_media_summary(ctx: dict, nid: str) -> str:
             The summary.
     """
     media_list = get_media_from_node(ctx, nid)
-    media_use_terms = [m["target_id"] for media in media_list if "field_media_use" in media for m in media["field_media_use"]]
+    media_use_terms = [
+        m["target_id"]
+        for media in media_list
+        if "field_media_use" in media
+        for m in media["field_media_use"]
+    ]
     media_use_terms.sort()
     return "; ".join(media_use_terms).strip()
 
 
-def get_nid_from_url_alias(ctx: dict, url_alias_to_query: Union[str, int]) -> Union[int, bool]:
+def get_nid_from_url_alias(
+    ctx: dict, url_alias_to_query: Union[str, int]
+) -> Union[int, bool]:
     """Gets a node ID from a URL alias. This function also works on canonical
     URLs, e.g. https://localhost:8000/node/1648 and URL aliases without a hostname,
     e.g., /i_am_an_alias.
@@ -310,7 +321,7 @@ def ping_node(
         if warn is True:
             ctx["log"].warning(
                 "Can't perform node ping because the provided node ID was 'False'.",
-                log_only=True
+                log_only=True,
             )
         return False
 
@@ -328,10 +339,9 @@ def ping_node(
         if warn is True:
             ctx["log"].warning(
                 f"({method.upper()}) ping on node {url_to_ping} (using node ID {incoming_nid_to_ping}) returned a {response.status_code} status code.",
-                log_only=True
+                log_only=True,
             )
         return False
-
 
 
 def ping_content_type(ctx: dict) -> int:

@@ -26,7 +26,6 @@ from islandora_workbench.exceptions import WorkbenchException
 
 from tests.workbench_test_class import TestReporter
 
-
 FIXED_START_TIME = datetime.datetime(2026, 3, 4, 5, 6, 7)
 
 
@@ -75,30 +74,28 @@ def setup():
     # The secondary-task environment variable changes rollback file names.
     env_patcher = mock.patch.dict(os.environ, {}, clear=False)
     env_patcher.start()
-    context = {
-        "tmp_dir": temp,
-        "ctx": ctx
-    }
+    context = {"tmp_dir": temp, "ctx": ctx}
     yield context
     env_patcher.stop()
     os.environ.pop("ISLANDORA_WORKBENCH_SECONDARY_TASKS", None)
     if os.path.exists(temp):
         shutil.rmtree(temp)
 
+
 def read(path: str) -> str:
     with open(path, encoding="utf-8", newline="") as f:
         return f.read()
+
 
 def load_config(path):
     with open(path) as f:
         return YAML(typ="safe").load(f)
 
-def data_lines( path):
+
+def data_lines(path):
     """Return the data lines from the CSV file, excluding header and comment lines."""
     return [
-        line
-        for line in read(path).splitlines()
-        if line and not line.startswith("#")
+        line for line in read(path).splitlines() if line and not line.startswith("#")
     ]
 
 
@@ -108,7 +105,6 @@ class TestRollbackCsvFilePath:
         """Test that the default rollback csv file path is in the expected location of input_dir."""
         path = rollback.get_rollback_csv_filepath(setup["ctx"])
         assert path == os.path.join(os.path.abspath(setup["tmp_dir"]), "rollback.csv")
-
 
     def test_rollback_dir_takes_precedence_over_input_dir(self, setup):
         """Test that the rollback directory takes precedence over the input directory."""
@@ -120,39 +116,35 @@ class TestRollbackCsvFilePath:
     def test_timestamp_rollback(self, setup):
         """Test that the timestamp is added to the rollback csv file name."""
         setup["ctx"]["config"]["timestamp_rollback"] = True
-        path = rollback.get_rollback_csv_filepath(
-            setup["ctx"]
-        )
+        path = rollback.get_rollback_csv_filepath(setup["ctx"])
         assert os.path.basename(path) == "rollback.2026_03_04_05_06_07.csv"
 
     def test_recovery_mode(self, setup):
         """Test that recovery mode adds a timestamp and recovery_mode suffix to the rollback csv file name."""
         setup["ctx"]["config"]["recovery_mode_starting_from_node_id"] = "123"
-        path = rollback.get_rollback_csv_filepath(
-            setup["ctx"]
+        path = rollback.get_rollback_csv_filepath(setup["ctx"])
+        assert (
+            os.path.basename(path) == "rollback.2026_03_04_05_06_07.recovery_mode.csv"
         )
-        assert os.path.basename(path) == "rollback.2026_03_04_05_06_07.recovery_mode.csv"
 
     def test_non_numeric_recovery_mode_value_is_ignored(self, setup):
         """Test that a non-numeric recovery mode value is ignored."""
         setup["ctx"]["config"]["recovery_mode_starting_from_node_id"] = "abc"
-        path = rollback.get_rollback_csv_filepath(
-            setup["ctx"]
-        )
+        path = rollback.get_rollback_csv_filepath(setup["ctx"])
         assert os.path.basename(path) == "rollback.csv"
 
     def test_timestamp_wins_over_recovery_mode(self, setup):
         """Test that the timestamp mode takes precedence over the recovery mode when naming the rollback file."""
         setup["ctx"]["config"]["timestamp_rollback"] = True
         setup["ctx"]["config"]["recovery_mode_starting_from_node_id"] = "123"
-        path = rollback.get_rollback_csv_filepath(
-            setup["ctx"]
-        )
+        path = rollback.get_rollback_csv_filepath(setup["ctx"])
         assert os.path.basename(path) == "rollback.2026_03_04_05_06_07.csv"
 
     def test_template_for_create_task(self, setup):
         """Test that the rollback csv file name template is used for generating the rollback csv file name."""
-        setup["ctx"]["config"]["rollback_csv_filename_template"] = "${input_csv_filename}_${csv_start_row}-${csv_stop_row}"
+        setup["ctx"]["config"][
+            "rollback_csv_filename_template"
+        ] = "${input_csv_filename}_${csv_start_row}-${csv_stop_row}"
         setup["ctx"]["config"]["csv_start_row"] = 2
         setup["ctx"]["config"]["csv_stop_row"] = 9
         path = rollback.get_rollback_csv_filepath(setup["ctx"])
@@ -175,7 +167,9 @@ class TestRollbackCsvFilePath:
     def test_template_with_unknown_placeholder_exits(self, setup):
         """Test that the rollback csv file name template with an unknown placeholder exits."""
         setup["ctx"]["config"]["task"] = "create_from_files"
-        setup["ctx"]["config"]["rollback_csv_filename_template"] = "${input_csv_filename}"
+        setup["ctx"]["config"][
+            "rollback_csv_filename_template"
+        ] = "${input_csv_filename}"
 
         with pytest.raises(WorkbenchException):
             rollback.get_rollback_csv_filepath(setup["ctx"])
@@ -224,7 +218,9 @@ class TestRollbackCsvFilePath:
         setup["ctx"]["config"]["rollback_csv_file_path"] = explicit
         setup["ctx"]["config"]["timestamp_rollback"] = True
         path = rollback.get_rollback_csv_filepath(setup["ctx"])
-        assert path == os.path.join(setup["tmp_dir"], "my_rollback.2026_03_04_05_06_07.csv")
+        assert path == os.path.join(
+            setup["tmp_dir"], "my_rollback.2026_03_04_05_06_07.csv"
+        )
 
     def test_empty_explicit_path_falls_back_to_default(self, setup):
         """Test that an empty explicit rollback csv file path falls back to the default."""
@@ -244,17 +240,23 @@ class TestRollbackConfigFilePath:
         """Test that the timestamp is added to the rollback config file name."""
         setup["ctx"]["config"]["timestamp_rollback"] = True
         path = rollback.get_rollback_config_filepath(setup["ctx"])
-        assert path == os.path.join(setup["tmp_dir"], "rollback.2026_03_04_05_06_07.yml")
+        assert path == os.path.join(
+            setup["tmp_dir"], "rollback.2026_03_04_05_06_07.yml"
+        )
 
     def test_recovery_mode(self, setup):
         """Test that recovery mode adds a timestamp and recovery_mode suffix to the rollback config file name."""
         setup["ctx"]["config"]["recovery_mode_starting_from_node_id"] = 45
         path = rollback.get_rollback_config_filepath(setup["ctx"])
-        assert os.path.basename(path) == "rollback.2026_03_04_05_06_07.recovery_mode.yml"
+        assert (
+            os.path.basename(path) == "rollback.2026_03_04_05_06_07.recovery_mode.yml"
+        )
 
     def test_template(self, setup):
         """Test that the rollback config file name template is used for generating the rollback config file name."""
-        setup["ctx"]["config"]["rollback_config_filename_template"] = "${input_csv_filename}-${csv_start_row}"
+        setup["ctx"]["config"][
+            "rollback_config_filename_template"
+        ] = "${input_csv_filename}-${csv_start_row}"
         path = rollback.get_rollback_config_filepath(setup["ctx"])
         assert os.path.basename(path) == "metadata-0.yml"
 
@@ -277,8 +279,9 @@ class TestRollbackConfigFilePath:
         setup["ctx"]["config"]["rollback_config_file_path"] = explicit
         setup["ctx"]["config"]["timestamp_rollback"] = True
         path = rollback.get_rollback_config_filepath(setup["ctx"])
-        assert path == os.path.join(setup["tmp_dir"], "rb_config.2026_03_04_05_06_07.yml")
-
+        assert path == os.path.join(
+            setup["tmp_dir"], "rb_config.2026_03_04_05_06_07.yml"
+        )
 
 
 class TestRollbackConfigComments:
@@ -287,7 +290,10 @@ class TestRollbackConfigComments:
         """Test that the header comment lines are correctly generated."""
         comments = rollback.get_rollback_config_comments(setup["ctx"])
         lines = comments.splitlines()
-        assert lines[0] == '# Generated by a "create" task started 2026:03:04 05:06:07 using'
+        assert (
+            lines[0]
+            == '# Generated by a "create" task started 2026:03:04 05:06:07 using'
+        )
         assert lines[1].startswith('# config file "')
         assert 'input CSV "metadata.csv".' in lines[1]
         assert comments.endswith("\n")
@@ -347,9 +353,7 @@ class TestPrepRollbackCsv:
         """Test that user comments are included in the rollback CSV file."""
         path = os.path.join(setup["tmp_dir"], "rollback.csv")
         setup["ctx"]["config"]["rollback_file_comments"] = ["keep me"]
-        rollback.prep_rollback_csv(
-            setup["ctx"], path
-        )
+        rollback.prep_rollback_csv(setup["ctx"], path)
         assert "# keep me" in read(path)
 
     def test_unwritable_location_exits(self, setup):
@@ -380,7 +384,6 @@ class TestWriteRollbackNodeId:
             "10,a,A title,5,a.tif",
         ]
 
-
     def test_node_info_quotes_values_containing_commas(self, setup):
         """Test that values containing commas are correctly quoted in the rollback CSV when node info is included."""
         setup["ctx"]["config"]["rollback_file_include_node_info"] = True
@@ -395,7 +398,9 @@ class TestWriteRollbackNodeId:
         setup["ctx"]["config"]["rollback_file_include_node_info"] = True
         mgr = rollback.RollbackMgr(setup["ctx"])
         mgr.write_rollback_node_id("10", "a", "Œuvres complètes — 日本語", "a.tif", "")
-        assert "10,a,Œuvres complètes — 日本語,,a.tif" in data_lines(mgr.rollback_csv_filepath)
+        assert "10,a,Œuvres complètes — 日本語,,a.tif" in data_lines(
+            mgr.rollback_csv_filepath
+        )
 
     def test_empty_id_for_pages_and_create_from_files(self, setup):
         """Test that an empty id field is written for pages and create_from_files tasks when node info is included."""
@@ -404,7 +409,6 @@ class TestWriteRollbackNodeId:
         mgr = rollback.RollbackMgr(setup["ctx"])
         mgr.write_rollback_node_id("10", "", "page 1", "book/001.tif", "9")
         assert "10,,page 1,9,book/001.tif" in data_lines(mgr.rollback_csv_filepath)
-
 
     def test_secondary_task_rows_go_to_suffixed_file(self, setup):
         """Test that when a secondary task is running, the rollback CSV rows are written to the suffixed file."""
@@ -417,11 +421,7 @@ class TestWriteRollbackNodeId:
         assert ["node_id", "10"] == data_lines(path)
 
 
-
-
-
 class TestWriteRollbackConfig:
-
 
     def test_is_a_delete_task_config_pointing_at_the_rollback_csv(self, setup):
         """Test the contents of the rollback config file to ensure it is a delete task pointing at the rollback CSV."""
@@ -499,6 +499,7 @@ def rows(context):
     with open(context["config"]["output_csv"], newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
+
 class TestWriteToOutputCsv:
 
     field_definitions = {
@@ -509,14 +510,17 @@ class TestWriteToOutputCsv:
         "langcode": {"type": "string"},
     }
 
-
-
     def test_header_and_first_row(self, setup):
         """Test that the output CSV is created with the correct header and first row based on the node JSON."""
 
-        setup["ctx"]["INTEGRATION_MODULE_VERSION"] = "1.0.0"  # Needed for get_field_definition calls
+        setup["ctx"][
+            "INTEGRATION_MODULE_VERSION"
+        ] = "1.0.0"  # Needed for get_field_definition calls
 
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "id", [])
             writer.write_to_output_csv("rec-1", make_node_json())
         lines = rows(setup["ctx"])
@@ -531,7 +535,10 @@ class TestWriteToOutputCsv:
 
     def test_id_field_is_first_column(self, setup):
         """Test that the configured id_field is used as the ID in the output CSV."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "record_id", [])
             writer.write_to_output_csv("r1", make_node_json())
         assert writer.output_csv_path == setup["ctx"]["config"]["output_csv"]
@@ -541,7 +548,10 @@ class TestWriteToOutputCsv:
 
     def test_true_and_false_are_written_as_0_or_1(self, setup):
         """Test that boolean values in the node JSON are written as "0" or "1" in the output CSV."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "id", [])
             writer.write_to_output_csv(
                 "a",
@@ -557,17 +567,25 @@ class TestWriteToOutputCsv:
 
     def test_header_is_written_only_once(self, setup):
         """Test that the node_id header is only written once."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "id", [])
             for i in range(3):
                 writer.write_to_output_csv(f"r{i}", make_node_json())
         text = read(setup["ctx"]["config"]["output_csv"])
-        assert text.count("id,node_id,") == 1  # Need the id,node_id or id, matches on id, node_id, and uuid,.
+        assert (
+            text.count("id,node_id,") == 1
+        )  # Need the id,node_id or id, matches on id, node_id, and uuid,.
         assert [r["id"] for r in rows(setup["ctx"])] == ["r0", "r1", "r2"]
 
     def test_rows_are_appended_to_an_existing_file_with_header(self, setup):
         """Test that a secondary call appends rows to the existing output CSV file without duplicating the header."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "id", [])
             writer.write_to_output_csv("r0", make_node_json())
             # A later run (i.e. a secondary task or recovery mode) appends.
@@ -579,7 +597,10 @@ class TestWriteToOutputCsv:
 
     def test_internal_drupal_fields_are_not_written(self, setup):
         """Test that internal Drupal fields are not included in the output CSV."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "id", [])
             writer.write_to_output_csv("a", make_node_json())
         with open(setup["ctx"]["config"]["output_csv"], encoding="utf-8") as f:
@@ -589,7 +610,10 @@ class TestWriteToOutputCsv:
 
     def test_unicode_title_round_trips(self, setup):
         """Test that a Unicode title is preserved when written to the output CSV."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "id", [])
             writer.write_to_output_csv(
                 "a", make_node_json(title=[{"value": "Ça va, 日本語"}])
@@ -598,14 +622,20 @@ class TestWriteToOutputCsv:
 
     def test_create_from_files_forces_id_field_to_id(self, setup):
         """Test that when the task is "create_from_files", the id_field is forced to "ID" in the output CSV."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "ID", [])
             writer.write_to_output_csv("scan01.tif", make_node_json())
         assert rows(setup["ctx"])[0]["ID"] == "scan01.tif"
 
     def test_unix_line_endings(self, setup):
         """Test that the output CSV uses Unix line endings."""
-        with mock.patch("islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.field_definitions):
+        with mock.patch(
+            "islandora_workbench.data_io.output_csv.get_field_definitions",
+            return_value=self.field_definitions,
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "id", [])
             writer.write_to_output_csv("a", make_node_json())
         assert "\r" not in read(setup["ctx"]["config"]["output_csv"])
@@ -621,14 +651,18 @@ class TestWriteToOutputCsvIncludingInputCsv:
         setup["ctx"]["config"]["output_csv_include_input_csv"] = True
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
             ),
             mock.patch(
-                "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
             ),
         ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "ID", [])
-            writer.write_to_output_csv("a", make_node_json(), {"title":"T", "extra_note": "hello"})
+            writer.write_to_output_csv(
+                "a", make_node_json(), {"title": "T", "extra_note": "hello"}
+            )
         with open(setup["ctx"]["config"]["output_csv"], encoding="utf-8") as f:
             header = f.readline().strip().split(",")
         assert "extra_note" in header
@@ -650,10 +684,12 @@ class TestWriteToOutputCsvIncludingInputCsv:
         }
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
             ),
             mock.patch(
-                "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
             ),
         ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "ID", [])
@@ -671,17 +707,23 @@ class TestWriteToOutputCsvIncludingInputCsv:
     def test_additional_files_columns_are_dropped(self, setup):
         """Test that additional files columns are dropped from the output CSV when output_csv_include_input_csv is true."""
         setup["ctx"]["config"]["output_csv_include_input_csv"] = True
-        setup["ctx"]["config"]["additional_files"] = [{"transcript": "http://pcdm.org/use#Transcript"}]
+        setup["ctx"]["config"]["additional_files"] = [
+            {"transcript": "http://pcdm.org/use#Transcript"}
+        ]
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
             ),
             mock.patch(
-                "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
             ),
         ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "ID", [])
-            writer.write_to_output_csv("a", make_node_json(), {"ID": "a", "title": "T", "transcript": "t.txt"})
+            writer.write_to_output_csv(
+                "a", make_node_json(), {"ID": "a", "title": "T", "transcript": "t.txt"}
+            )
         assert "transcript" not in rows(setup["ctx"])[0]
 
     def test_drupal_field_values_are_serialized_into_field_columns(self, setup):
@@ -689,14 +731,20 @@ class TestWriteToOutputCsvIncludingInputCsv:
         setup["ctx"]["config"]["output_csv_include_input_csv"] = True
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
             ),
             mock.patch(
-                "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
             ),
         ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "ID", [])
-            writer.write_to_output_csv("a", make_node_json(field_description=[{"value": "something"}]), {"ID": "a", "title": "T"})
+            writer.write_to_output_csv(
+                "a",
+                make_node_json(field_description=[{"value": "something"}]),
+                {"ID": "a", "title": "T"},
+            )
         assert rows(setup["ctx"])[0]["field_description"] == "SERIALIZED"
 
     def test_input_value_overrides_serialized_value_for_same_column(self, setup):
@@ -704,14 +752,18 @@ class TestWriteToOutputCsvIncludingInputCsv:
         setup["ctx"]["config"]["output_csv_include_input_csv"] = True
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
             ),
             mock.patch(
-                "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
             ),
         ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "ID", [])
-            writer.write_to_output_csv("a", make_node_json(), {"ID": "a", "field_description": "typed in CSV"})
+            writer.write_to_output_csv(
+                "a", make_node_json(), {"ID": "a", "field_description": "typed in CSV"}
+            )
         assert rows(setup["ctx"])[0]["field_description"] == "typed in CSV"
 
     def test_published_and_langcode_come_from_drupal_not_input(self, setup):
@@ -719,14 +771,20 @@ class TestWriteToOutputCsvIncludingInputCsv:
         setup["ctx"]["config"]["output_csv_include_input_csv"] = True
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
             ),
             mock.patch(
-                "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
             ),
         ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "ID", [])
-            writer.write_to_output_csv("a", make_node_json(), {"ID": "a", "published": "0", "langcode": "fr", "promote": "1"})
+            writer.write_to_output_csv(
+                "a",
+                make_node_json(),
+                {"ID": "a", "published": "0", "langcode": "fr", "promote": "1"},
+            )
         row = rows(setup["ctx"])[0]
         assert row["published"] == "1"
         assert row["langcode"] == "en"
@@ -737,10 +795,14 @@ class TestWriteToOutputCsvIncludingInputCsv:
         setup["ctx"]["config"]["output_csv_include_input_csv"] = True
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
-            ), mock.patch(
-            "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
-        ), ):
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
+            ),
+            mock.patch(
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
+            ),
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "node_id", [])
             writer.write_to_output_csv("a", make_node_json(), None)
         row = rows(setup["ctx"])[0]
@@ -751,15 +813,20 @@ class TestWriteToOutputCsvIncludingInputCsv:
         setup["ctx"]["config"]["output_csv_include_input_csv"] = False
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
-            ), mock.patch(
-            "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
-        ), ):
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
+            ),
+            mock.patch(
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
+            ),
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "node_id", [])
-            writer.write_to_output_csv("a", make_node_json(), {"id": "a", "extra_note": "hello"})
+            writer.write_to_output_csv(
+                "a", make_node_json(), {"id": "a", "extra_note": "hello"}
+            )
         row = rows(setup["ctx"])[0]
         assert "extra_note" not in row
-
 
     def test_callers_row_is_not_mutated_when_deep_copied(self, setup):
         """Test that when output_csv_include_input_csv is true, the input row passed to write_to_output_csv is not changed if it is deep copied."""
@@ -768,14 +835,18 @@ class TestWriteToOutputCsvIncludingInputCsv:
         setup["ctx"]["config"]["output_csv_include_input_csv"] = True
         with (
             mock.patch(
-                "islandora_workbench.data_io.output_csv.get_field_definitions", return_value=self.FIELD_DEFS
-            ), mock.patch(
-            "islandora_workbench.data_io.output_csv.serialize_field_json", return_value="SERIALIZED"
-        ), ):
+                "islandora_workbench.data_io.output_csv.get_field_definitions",
+                return_value=self.FIELD_DEFS,
+            ),
+            mock.patch(
+                "islandora_workbench.data_io.output_csv.serialize_field_json",
+                return_value="SERIALIZED",
+            ),
+        ):
             writer = output_csv.OutputCSVWriter(setup["ctx"], "node_id", [])
             original = {"id": "a", "title": "T", "file": "a.tif"}
             passed = copy.deepcopy(original)
-            writer.write_to_output_csv( "a", make_node_json(), passed)
+            writer.write_to_output_csv("a", make_node_json(), passed)
         assert "file" not in passed
         assert "file" in original
 
@@ -784,22 +855,28 @@ class TestCheckRollbackFilePathDirectories:
 
     def test_writable_directories_pass(self, setup):
         """Test that when the directories for the rollback config file path exist and are writable, no exception is raised."""
-        setup["ctx"]["config"]["rollback_config_file_path"] = os.path.join(setup["tmp_dir"], "rb.yml")
+        setup["ctx"]["config"]["rollback_config_file_path"] = os.path.join(
+            setup["tmp_dir"], "rb.yml"
+        )
         internal.check_rollback_file_path_directories(setup["ctx"])
 
     def test_missing_rollback_config_directory_exits(self, setup):
         """Test that when the directory for the rollback config file path does not exist, a SystemExit is raised."""
-        setup["ctx"]["config"]["rollback_config_file_path"] = os.path.join(setup["tmp_dir"], "nope", "rb.yml")
+        setup["ctx"]["config"]["rollback_config_file_path"] = os.path.join(
+            setup["tmp_dir"], "nope", "rb.yml"
+        )
         with pytest.raises(WorkbenchException) as cm:
             internal.check_rollback_file_path_directories(setup["ctx"])
         assert "rollback configuration file path" in str(cm.value)
 
     def test_missing_rollback_csv_directory_exits(self, setup):
         """Test that when the directory for the rollback CSV file path does not exist, a SystemExit is raised."""
-        setup["ctx"]["config"]["rollback_csv_file_path"] = os.path.join(setup["tmp_dir"], "nope", "rb.csv")
-        setup["ctx"]["config"]["rollback_config_file_path"] = os.path.join(setup["tmp_dir"], "rb.yml")
+        setup["ctx"]["config"]["rollback_csv_file_path"] = os.path.join(
+            setup["tmp_dir"], "nope", "rb.csv"
+        )
+        setup["ctx"]["config"]["rollback_config_file_path"] = os.path.join(
+            setup["tmp_dir"], "rb.yml"
+        )
         with pytest.raises(WorkbenchException) as cm:
             internal.check_rollback_file_path_directories(setup["ctx"])
         assert "rollback CSV file path" in str(cm.value)
-
-

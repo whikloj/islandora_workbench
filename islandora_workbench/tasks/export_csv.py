@@ -22,7 +22,11 @@ class ExportCsvTask(Task):
             self.ctx["log"].error(message)
             raise WorkbenchValidationException(message)
 
-        if self.ctx["config"]["export_file_directory"] is not None and not os.path.exists(self.ctx["config"]["export_csv_file_path"]):
+        if self.ctx["config"][
+            "export_file_directory"
+        ] is not None and not os.path.exists(
+            self.ctx["config"]["export_csv_file_path"]
+        ):
             try:
                 os.mkdir(self.ctx["config"]["export_file_directory"])
                 os.rmdir(self.ctx["config"]["export_file_directory"])
@@ -32,10 +36,7 @@ class ExportCsvTask(Task):
                     + self.ctx["config"]["export_file_directory"]
                     + '") is not writable.'
                 )
-                self.ctx["log"].error(
-                    message,
-                    log_message=message + " " + str(e)
-                )
+                self.ctx["log"].error(message, log_message=message + " " + str(e))
                 raise WorkbenchValidationException(message)
 
         if self.ctx["config"]["export_file_media_use_term_id"] is False:
@@ -47,14 +48,22 @@ class ExportCsvTask(Task):
         pass
 
     def general_process(self):
-        if self.ctx["config"]["export_file_directory"] is not None and os.path.isdir(self.ctx["config"]["export_file_directory"]) is False:
+        if (
+            self.ctx["config"]["export_file_directory"] is not None
+            and os.path.isdir(self.ctx["config"]["export_file_directory"]) is False
+        ):
             try:
                 os.mkdir(self.ctx["config"]["export_file_directory"])
             except Exception as e:
-                message = ('Path in configuration option "export_file_directory" ("' + self.ctx["config"][
-                    "export_file_directory"] + '") cannot be created.')
+                message = (
+                    'Path in configuration option "export_file_directory" ("'
+                    + self.ctx["config"]["export_file_directory"]
+                    + '") cannot be created.'
+                )
                 self.ctx["log"].error(message + " " + str(e), log_only=True)
-                raise WorkbenchValidationException("Error: " + message + " See log for more detail.")
+                raise WorkbenchValidationException(
+                    "Error: " + message + " See log for more detail."
+                )
 
         if self.ctx["config"]["export_csv_term_mode"] == "name":
             message = 'The "export_csv_term_mode" configuration option is set to "name", which will slow down the export.'

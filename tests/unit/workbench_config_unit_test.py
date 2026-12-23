@@ -49,21 +49,22 @@ class TestWorkbenchConfig:
 
         args = self.parser.parse_args(["--config", test_file_name])
 
-        with (
-            pytest.raises(WorkbenchException) as exit_return
-        ):
+        with pytest.raises(WorkbenchException) as exit_return:
 
             WorkbenchConfig(args)
 
-            error_message = 'Error: Configuration file "' + test_file_name + '" not found.'
+            error_message = (
+                'Error: Configuration file "' + test_file_name + '" not found.'
+            )
             assert exit_return.value == error_message
             assert len(caplog.records) == 1
             assert caplog.records[0].levelname == "ERROR"
             assert caplog.records[0].message == error_message
 
-
     def test_init_path_check_valid_file(self, caplog):
-        test_file_name =  f"{self.tests_dir}/assets/execute_bootstrap_script_test/config.yml"
+        test_file_name = (
+            f"{self.tests_dir}/assets/execute_bootstrap_script_test/config.yml"
+        )
 
         args = self.parser.parse_args(["--config", test_file_name])
 
@@ -104,33 +105,29 @@ class TestWorkbenchConfig:
             ("rollback_dir", "~/rollback"),
         ]:
             assert not config[key].startswith("~")
-            assert (
-                os.path.normpath(config[key]) == os.path.normpath(os.path.expanduser(tilde_val))
+            assert os.path.normpath(config[key]) == os.path.normpath(
+                os.path.expanduser(tilde_val)
             )
 
         # List-based script paths.
-        assert (
-            os.path.normpath(config["bootstrap"][0]) ==
-            os.path.normpath(os.path.expanduser("~/scripts/bootstrap.sh"))
+        assert os.path.normpath(config["bootstrap"][0]) == os.path.normpath(
+            os.path.expanduser("~/scripts/bootstrap.sh")
         )
-        assert config["bootstrap"][1] == "python " + os.path.expanduser("~/scripts/bootstrap.py")
+        assert config["bootstrap"][1] == "python " + os.path.expanduser(
+            "~/scripts/bootstrap.py"
+        )
 
-        assert (
-            os.path.normpath(config["shutdown"][0]) ==
-            os.path.normpath(os.path.expanduser("~/scripts/shutdown.sh"))
+        assert os.path.normpath(config["shutdown"][0]) == os.path.normpath(
+            os.path.expanduser("~/scripts/shutdown.sh")
         )
-        assert (
-            os.path.normpath(config["node_post_create"][0]) ==
-            os.path.normpath(os.path.expanduser("~/scripts/post_create.sh"))
+        assert os.path.normpath(config["node_post_create"][0]) == os.path.normpath(
+            os.path.expanduser("~/scripts/post_create.sh")
         )
 
         # Preprocessor dicts.
-        assert (
-            os.path.normpath(config["preprocessors"][0]["field_one"]) ==
-            os.path.normpath(os.path.expanduser("~/scripts/preprocess.sh"))
-        )
-        assert (
-            config["preprocessors"][1]["field_two"] ==
-            "python " + os.path.expanduser("~/scripts/preprocess.py")
-        )
-
+        assert os.path.normpath(
+            config["preprocessors"][0]["field_one"]
+        ) == os.path.normpath(os.path.expanduser("~/scripts/preprocess.sh"))
+        assert config["preprocessors"][1][
+            "field_two"
+        ] == "python " + os.path.expanduser("~/scripts/preprocess.py")

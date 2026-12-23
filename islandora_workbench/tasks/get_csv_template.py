@@ -27,19 +27,21 @@ class GetCsvTemplateTask(Task):
 
     def general_process(self):
         """Generates a CSV file template for node import based on field definitions.
-           Parameters
-           :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
-           :param args: Namespace - The command-line arguments passed to Workbench.
-           """
+        Parameters
+        :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
+        :param args: Namespace - The command-line arguments passed to Workbench.
+        """
         self.field_configs["entity_field_definitions"] = get_field_definitions(
-            self.ctx, "node", self.ctx['config']["content_type"]
+            self.ctx, "node", self.ctx["config"]["content_type"]
         )
 
         field_labels = dict()
         field_labels["REMOVE THIS COLUMN (KEEP THIS ROW)"] = "LABEL (REMOVE THIS ROW)"
 
         required = dict()
-        required["REMOVE THIS COLUMN (KEEP THIS ROW)"] = "REQUIRED IN CREATE TASKS (REMOVE THIS ROW)"
+        required["REMOVE THIS COLUMN (KEEP THIS ROW)"] = (
+            "REQUIRED IN CREATE TASKS (REMOVE THIS ROW)"
+        )
         required["title"] = "Yes"
         required["uid"] = "No"
         required["langcode"] = "No"
@@ -59,7 +61,9 @@ class GetCsvTemplateTask(Task):
         mapping["integer"] = 100
 
         sample_data = dict()
-        sample_data["REMOVE THIS COLUMN (KEEP THIS ROW)"] = "SAMPLE DATA (REMOVE THIS ROW)"
+        sample_data["REMOVE THIS COLUMN (KEEP THIS ROW)"] = (
+            "SAMPLE DATA (REMOVE THIS ROW)"
+        )
         sample_data[self.id_field] = "0001"
         sample_data["file"] = "myimage.jpg"
         sample_data["uid"] = "21"
@@ -68,7 +72,9 @@ class GetCsvTemplateTask(Task):
         sample_data["title"] = "Free text"
 
         cardinality = dict()
-        cardinality["REMOVE THIS COLUMN (KEEP THIS ROW)"] = ("NUMBER OF VALUES ALLOWED (REMOVE THIS ROW)")
+        cardinality["REMOVE THIS COLUMN (KEEP THIS ROW)"] = (
+            "NUMBER OF VALUES ALLOWED (REMOVE THIS ROW)"
+        )
         cardinality[self.id_field] = "1"
         cardinality["file"] = "1"
         cardinality["uid"] = "1"
@@ -88,7 +94,9 @@ class GetCsvTemplateTask(Task):
         docs["integer"] = "Single-valued fields"
 
         docs_tips = dict()
-        docs_tips["REMOVE THIS COLUMN (KEEP THIS ROW)"] = ("SECTION IN DOCUMENTATION (REMOVE THIS ROW)")
+        docs_tips["REMOVE THIS COLUMN (KEEP THIS ROW)"] = (
+            "SECTION IN DOCUMENTATION (REMOVE THIS ROW)"
+        )
         docs_tips[self.id_field] = "Required fields"
         docs_tips["file"] = "Required fields"
         docs_tips["uid"] = "Base fields"
@@ -99,16 +107,27 @@ class GetCsvTemplateTask(Task):
 
         # Only loop through the field definitions once.
         for field_name, field_def in self.field_configs["entity_field_definitions"]:
-            field_labels[field_name] = field_def["label"] if field_def["label"] != "" else ""
+            field_labels[field_name] = (
+                field_def["label"] if field_def["label"] != "" else ""
+            )
             if field_def["required"] != "":
                 required[field_name] = "Yes" if field_def["required"] else "No"
             if field_def["field_type"] in mapping.keys():
                 sample_data[field_name] = mapping[field_def["field_type"]]
-            cardinality[field_name] = "unlimited" if field_def["cardinality"] == -1 else field_def["cardinality"]
-            docs_tips[field_name] = docs[field_def["field_type"]] if field_def["field_type"] in docs.keys() else ""
+            cardinality[field_name] = (
+                "unlimited"
+                if field_def["cardinality"] == -1
+                else field_def["cardinality"]
+            )
+            docs_tips[field_name] = (
+                docs[field_def["field_type"]]
+                if field_def["field_type"] in docs.keys()
+                else ""
+            )
 
         csv_file_path = os.path.join(
-            self.ctx["config"]["input_dir"], self.ctx["config"]["input_csv"] + ".csv_file_template"
+            self.ctx["config"]["input_dir"],
+            self.ctx["config"]["input_csv"] + ".csv_file_template",
         )
         with open(csv_file_path, "a+", encoding="utf-8") as csv_file:
             writer = csv.DictWriter(

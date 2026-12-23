@@ -22,7 +22,7 @@ from tests.workbench_test_class import (
     collect_nids_from_create_output,
     cleanup_paths,
     WB_INTEGRATION_TEST_HOST,
-    run_workbench
+    run_workbench,
 )
 
 
@@ -625,7 +625,7 @@ class TestDelimiterCheck(WorkbenchTest):
                 os.path.join(self.temp_dir, "metadata.tsv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata.tsv.preprocessed.hash"),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -656,7 +656,7 @@ class TestGeolocationCheck(WorkbenchTest):
                     self.temp_dir, "bad_geocoorindates_fail.csv.preprocessed.hash"
                 ),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -677,7 +677,10 @@ class TestHeaderColumnMismatchCheck(WorkbenchTest):
         try:
             proc = run_workbench(cmd, cwd=self.workbench_dir, check=False)
             output = proc.stdout.strip()
-            assert re.search("has a problem on row 2. There is a mismatch between the number of columns in the header row and the number of columns in the data row.", output)
+            assert re.search(
+                "has a problem on row 2. There is a mismatch between the number of columns in the header row and the number of columns in the data row.",
+                output,
+            )
         finally:
             cleanup_paths(
                 config_file_path,
@@ -730,7 +733,7 @@ class TestCreateWithFieldTemplatesCheck(WorkbenchTest):
                 os.path.join(self.temp_dir, "metadata.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata.csv.preprocessed.hash"),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -888,7 +891,7 @@ class TestTaxonomies(WorkbenchTest):
             cleanup_paths(
                 config_file_path,
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
     def test_validate_term_id_does_not_exist(self, taxonomy_setup, workbench_user):
@@ -917,7 +920,7 @@ class TestTaxonomies(WorkbenchTest):
             cleanup_paths(
                 config_file_path,
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -946,7 +949,7 @@ class TestParentsPrecedeChildren(WorkbenchTest):
                 os.path.join(self.temp_dir, "good.csv.preprocessed"),
                 os.path.join(self.temp_dir, "good.csv.preprocessed.hash"),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
     def test_bad_csv(self, workbench_user):
@@ -971,7 +974,7 @@ class TestParentsPrecedeChildren(WorkbenchTest):
                 os.path.join(self.temp_dir, "bad.csv.preprocessed"),
                 os.path.join(self.temp_dir, "bad.csv.preprocessed.hash"),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -1015,7 +1018,7 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed.hash"),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
     def test_true(self, workbench_user):
@@ -1059,7 +1062,7 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed.hash"),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
     def test_false_with_soft_checks(self, workbench_user):
@@ -1109,7 +1112,7 @@ class TestCreateAllowMissingFiles(WorkbenchTest):
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed"),
                 os.path.join(self.temp_dir, "metadata_check.csv.preprocessed.hash"),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -1279,7 +1282,7 @@ class TestCreateAllowMissingFilesWithAdditionalFiles(WorkbenchTest):
                     "metadata_additional_files_check.csv.preprocessed.hash",
                 ),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -1412,7 +1415,8 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
                 log_data_false = log_file_false.read()
 
             assert re.search(
-                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_false
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value',
+                log_data_false,
             )
             assert re.search(
                 r'File ".*missing_transcript.txt" identified in CSV "file" column for row \(\d+\) with ID .* not found',
@@ -1463,7 +1467,8 @@ class TestAddMediaAllowMissingFiles(WorkbenchTest):
             with open(log_file_path) as log_file_true:
                 log_data_true = log_file_true.read()
             assert re.search(
-                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_true
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value',
+                log_data_true,
             )
             assert re.search(r"INFO - .*no problems found", log_data_true)
         finally:
@@ -1636,7 +1641,7 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
                 "assets",
                 "allow_missing_files_test",
                 "rollback.yml",
-            )
+            ),
         )
 
     def test_false(self, setup_nodes, workbench_user):
@@ -1676,7 +1681,8 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
             with open(log_file_path) as log_file_false:
                 log_data_false = log_file_false.read()
             assert re.search(
-                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_false
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value',
+                log_data_false,
             )
             assert re.search(
                 r'CSV row \(\d+\) with ID .* contains an empty value in its "preservation" column',
@@ -1736,7 +1742,8 @@ class TestAddMediaAllowMissingWithAdditionalFiles(WorkbenchTest):
             with open(log_file_path) as log_file_true:
                 log_data_true = log_file_true.read()
             assert re.search(
-                r'CSV row \(\d+\) with ID .* contains an empty "file" value', log_data_true
+                r'CSV row \(\d+\) with ID .* contains an empty "file" value',
+                log_data_true,
             )
             assert re.search(
                 r'CSV row \(\d+\) with ID .* contains an empty value in its "preservation" column',
@@ -1891,7 +1898,7 @@ class TestCommentedCsvs(WorkbenchTest):
                     "google_sheet.csv",
                 ),
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )
 
 
@@ -1942,5 +1949,5 @@ class TestCsvRowFilters(WorkbenchTest):
                 f"{preprocessed_csv_file_path}.hash",
                 config_file_path,
                 os.path.join(configuration["input_dir"], "rollback.csv"),
-                os.path.join(configuration["input_dir"], "rollback.yml")
+                os.path.join(configuration["input_dir"], "rollback.yml"),
             )

@@ -11,19 +11,22 @@ class CreateRedirectsTask(Task):
     required_fields = ("redirect_source", "redirect_target")
     required_config_keys = ("host", "redirect_status_code")
 
-
     def general_checks(self):
         # Ping /entity/redirect and expect a 405 response.
-        endpoint_ping_response = issue_request(self.ctx, "HEAD", "/entity/redirect?_format=json", allow_redirects=True)
+        endpoint_ping_response = issue_request(
+            self.ctx, "HEAD", "/entity/redirect?_format=json", allow_redirects=True
+        )
         if endpoint_ping_response.status_code != 405:
-            message = ('Cannot access "' + self.ctx["config"]["host"].rstrip(
-                "/"
-                ) + "/entity/redirect" + '". Please confirm that the "Redirect" REST endpoint is configured properly.')
+            message = (
+                'Cannot access "'
+                + self.ctx["config"]["host"].rstrip("/")
+                + "/entity/redirect"
+                + '". Please confirm that the "Redirect" REST endpoint is configured properly.'
+            )
             self.ctx["log"].error(message)
             raise WorkbenchValidationException(message)
 
         self.testing_flags["redirect_warnings"] = False
-
 
     def row_checks(self, row: Union[dict, str], row_number: int):
         try:
@@ -36,7 +39,6 @@ class CreateRedirectsTask(Task):
         redirect_source = row.get("redirect_source", "").strip()
         message = f'Redirect source path "{redirect_source}" (row {row_number}) does not exist so is available as a redirect.'
         self.ctx["log"].info(message, log_only=True)
-
 
     def finish_checks(self):
         if self.testing_flags["redirect_warnings"]:
@@ -59,27 +61,24 @@ class CreateRedirectsTask(Task):
 
         redirect = {
             "type": [{"value": "redirect"}],
-            "redirect_source": [{"path": redirect_source }],
+            "redirect_source": [{"path": redirect_source}],
             "redirect_redirect": [{"uri": redirect_target}],
             "status_code": [{"value": int(self.ctx["config"]["redirect_status_code"])}],
         }
         redirect_endpoint = self.ctx["config"]["host"] + "/entity/redirect?_format=json"
         headers = {"Content-Type": "application/json"}
-        response = issue_request(
-            self.ctx, "POST", redirect_endpoint, headers, redirect
-        )
+        response = issue_request(self.ctx, "POST", redirect_endpoint, headers, redirect)
         if response.status_code == 201:
             message = (
                 f'OK, Redirect from "{redirect_source}" to "{redirect_target}" created.'
             )
             self.ctx["log"].info(message, log_only=self.ctx["config"]["progress_bar"])
         else:
-            message = (f'OK, Redirect from "{redirect_source}" to "{redirect_target}" not created.'
-            )
+            message = f'OK, Redirect from "{redirect_source}" to "{redirect_target}" not created.'
             self.ctx["log"].error(
                 message + " See log for more info.",
                 log_message=message + f" HTTP status code: {response.status_code}",
-                log_only=self.ctx["config"]["progress_bar"]
+                log_only=self.ctx["config"]["progress_bar"],
             )
 
     def do_redirect_check(self, row: Union[dict, str], row_number: int):
@@ -102,17 +101,24 @@ class CreateRedirectsTask(Task):
 
         if redirect_source.lower().startswith(("http://", "https://")):
             message = (
-                    'Redirect source values cannot contain a hostname, they must be a path only, without a hostname. Please correct "' + redirect_source + f'" (row {row_number}).')
+                'Redirect source values cannot contain a hostname, they must be a path only, without a hostname. Please correct "'
+                + redirect_source
+                + f'" (row {row_number}).'
+            )
             raise RedirectInternalException(message)
 
         # Check to see if the redirect source value is already a redirect. We don't use issue_request()
         # since we don't want to override config["allow_redirects"] for this one request.
         is_redirect_url = self.ctx["config"]["host"].rstrip("/") + "/" + redirect_source
-        is_redirect_response = issue_request(self.ctx, "HEAD", is_redirect_url, allow_redirects=False)
+        is_redirect_response = issue_request(
+            self.ctx, "HEAD", is_redirect_url, allow_redirects=False
+        )
         if str(is_redirect_response.status_code).startswith("30"):
-            message = (f'Redirect source path "{redirect_source}" (row {row_number}) is already a redirect to "' +
-                       is_redirect_response.headers[
-                           "Location"] + f'" (HTTP response code is {is_redirect_response.status_code}).')
+            message = (
+                f'Redirect source path "{redirect_source}" (row {row_number}) is already a redirect to "'
+                + is_redirect_response.headers["Location"]
+                + f'" (HTTP response code is {is_redirect_response.status_code}).'
+            )
             raise RedirectInternalException(message)
         elif is_redirect_response.status_code != 404:
             # We've already tested for 3xx responses, so assume that the path exists if not 404 response code.
@@ -122,4 +128,5 @@ class CreateRedirectsTask(Task):
 
 class RedirectInternalException(Exception):
     """Exception raised when a redirect source path is already a redirect or exists."""
+
     pass

@@ -8,18 +8,26 @@ from islandora_workbench.config import do_overrides
 from islandora_workbench.internal import Reporter, ResponseTimeTracker
 from islandora_workbench.state.node_id_map import NodeIdMap
 
+
 def is_secondary_task(config: dict) -> bool:
     """
     Determine if the current task is a secondary task based on the configuration.
     :param config: The configuration settings defined by workbench_config.get_config().
     :return: True if the task is a secondary task, False otherwise.
     """
-    return (
-            os.environ.get("ISLANDORA_WORKBENCH_SECONDARY_TASKS") is not None
-            and os.path.abspath(config["config_file"]) in json.loads(os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"])
+    return os.environ.get(
+        "ISLANDORA_WORKBENCH_SECONDARY_TASKS"
+    ) is not None and os.path.abspath(config["config_file"]) in json.loads(
+        os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"]
     )
 
-def initialize_context(config: dict, args: argparse.Namespace, log: Optional[Logger] = None, node_map: Optional[NodeIdMap] = None) -> dict:
+
+def initialize_context(
+    config: dict,
+    args: argparse.Namespace,
+    log: Optional[Logger] = None,
+    node_map: Optional[NodeIdMap] = None,
+) -> dict:
     """Initialize the context object with the given configuration, an optional logger, and optional node ID map.
     :param config: The configuration settings defined by workbench_config.get_config().
     :param args: The command-line arguments parsed by argparse.

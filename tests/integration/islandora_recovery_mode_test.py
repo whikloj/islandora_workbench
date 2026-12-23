@@ -20,7 +20,7 @@ from tests.workbench_test_class import (
     collect_nids_from_create_output,
     cleanup_paths,
     WB_INTEGRATION_TEST_HOST,
-    run_workbench
+    run_workbench,
 )
 
 
@@ -70,9 +70,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
             create_stale_config_file_path,
         ]
 
-        proc = run_workbench(
-            stale_create_cmd, cwd=self.workbench_dir
-        )
+        proc = run_workbench(stale_create_cmd, cwd=self.workbench_dir)
         stale_create_output = proc.stdout.strip()
 
         stale_nids = collect_nids_from_create_output(stale_create_output)
@@ -91,9 +89,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 create_stale_config_file_path,
             ]
 
-            proc = run_workbench(
-                part_create_cmd, cwd=self.workbench_dir
-            )
+            proc = run_workbench(part_create_cmd, cwd=self.workbench_dir)
             part_create_output = proc.stdout.strip()
 
             part_nids = collect_nids_from_create_output(part_create_output)
@@ -125,9 +121,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 part_nids[0],
             ]
 
-            proc = run_workbench(
-                full_create_cmd, cwd=self.workbench_dir
-            )
+            proc = run_workbench(full_create_cmd, cwd=self.workbench_dir)
             full_create_output = proc.stdout.strip()
             full_nids = collect_nids_from_create_output(full_create_output)
 
@@ -207,9 +201,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
             create_stale_config_file_path,
         ]
 
-        proc = run_workbench(
-            stale_create_cmd, cwd=self.workbench_dir
-        )
+        proc = run_workbench(stale_create_cmd, cwd=self.workbench_dir)
         stale_create_output = proc.stdout.strip()
         stale_nids = collect_nids_from_create_output(stale_create_output)
 
@@ -227,9 +219,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 create_stale_config_file_path,
             ]
 
-            proc = run_workbench(
-                part_create_cmd, cwd=self.workbench_dir
-            )
+            proc = run_workbench(part_create_cmd, cwd=self.workbench_dir)
             part_create_output = proc.stdout.strip()
             part_nids = collect_nids_from_create_output(part_create_output)
 
@@ -260,9 +250,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 part_nids[0],
             ]
 
-            proc = run_workbench(
-                full_create_cmd, cwd=self.workbench_dir
-            )
+            proc = run_workbench(full_create_cmd, cwd=self.workbench_dir)
             full_create_output = proc.stdout.strip()
             full_nids = collect_nids_from_create_output(full_create_output)
 
@@ -374,9 +362,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
             create_stale_config_file_path,
         ]
 
-        proc = run_workbench(
-            stale_create_cmd, cwd=self.workbench_dir
-        )
+        proc = run_workbench(stale_create_cmd, cwd=self.workbench_dir)
         stale_create_output = proc.stdout.strip()
         stale_nids = collect_nids_from_create_output(stale_create_output)
 
@@ -424,9 +410,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 create_part_config_file_path,
             ]
 
-            proc = run_workbench(
-                create_part_cmd, cwd=self.workbench_dir
-            )
+            proc = run_workbench(create_part_cmd, cwd=self.workbench_dir)
             part_create_output = proc.stdout.strip()
             part_nids = collect_nids_from_create_output(part_create_output)
 
@@ -473,9 +457,7 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 recovery_mode_start_from_node_id,
             ]
 
-            proc = run_workbench(
-                recovery_mode_create_cmd, cwd=self.workbench_dir
-            )
+            proc = run_workbench(recovery_mode_create_cmd, cwd=self.workbench_dir)
             recovery_mode_create_output = proc.stdout.strip()
             recovery_mode_create_nids = collect_nids_from_create_output(
                 recovery_mode_create_output

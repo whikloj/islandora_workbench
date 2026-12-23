@@ -7,6 +7,7 @@ from islandora_workbench.exceptions import WorkbenchValidationException
 from islandora_workbench.tasks import Task
 from islandora_workbench.utils import value_is_numeric
 
+
 class AddAltTextTask(Task):
 
     name = "add_alt_text"
@@ -24,12 +25,12 @@ class AddAltTextTask(Task):
     def row_checks(self, row: Union[str, dict], row_number: int):
         node_id = row["node_id"]
         # Only default checks for column count and required fields for add_alt_text task.
-        parent_node_exists = ping_node(
-            self.ctx, node_id, warn=False
-        )
+        parent_node_exists = ping_node(self.ctx, node_id, warn=False)
         if parent_node_exists is False:
             self.ctx["log"].error(f"Row {row_number}: Node {node_id} does not exist.")
-            raise WorkbenchValidationException(f"Row {row_number}: Node {node_id} does not exist.")
+            raise WorkbenchValidationException(
+                f"Row {row_number}: Node {node_id} does not exist."
+            )
 
         if len(row["image_alt_text"]) > self.ctx["config"]["max_image_alt_text_length"]:
             image_alt_text = row["image_alt_text"]
@@ -49,7 +50,9 @@ class AddAltTextTask(Task):
         node_id = row["node_id"]
         image_alt_text = row["image_alt_text"]
 
-        if len(row["image_alt_text"]) > int(self.ctx["config"]["max_image_alt_text_length"]):
+        if len(row["image_alt_text"]) > int(
+            self.ctx["config"]["max_image_alt_text_length"]
+        ):
             message = f"Alt text in input CSV row with node ID {node_id} is longer than the maximum configured alt text length ({self.ctx['config']['max_image_alt_text_length']})"
             message += f" (length is {len(image_alt_text)} characters). This row will be skipped."
             self.ctx["log"].warning(message)
@@ -66,7 +69,7 @@ class AddAltTextTask(Task):
         if not node_ping_result:
             self.ctx["log"].warning(
                 f"Row {row_number}: Node {node_id} not found or not accessible, skipping adding alt text to image media.",
-                log_only=self.ctx["config"]["progress_bar"]
+                log_only=self.ctx["config"]["progress_bar"],
             )
             return
 
@@ -75,7 +78,7 @@ class AddAltTextTask(Task):
         if media_list is None:
             self.ctx["log"].warning(
                 f"Row {row_number}: Node {node_id} has no media, skipping adding alt text to image media.",
-                log_only=self.ctx["config"]["progress_bar"]
+                log_only=self.ctx["config"]["progress_bar"],
             )
             return
 
@@ -98,11 +101,10 @@ class AddAltTextTask(Task):
         if len(successful_additions) == len(media_list):
             self.ctx["log"].info(
                 f"Row {row_number}: Alt text '{image_alt_text}' for node ID {node_id} (image media IDs {', '.join(str(id) for id in successful_additions)}) successfully added.",
-                log_only=self.ctx["config"]["progress_bar"]
+                log_only=self.ctx["config"]["progress_bar"],
             )
         else:
             self.ctx["log"].error(
                 f'Alt text "{image_alt_text}" for node ID {node_id} (image media IDs {",".join(failed_additions)}) not added.',
-                log_only=self.ctx["config"]["progress_bar"]
+                log_only=self.ctx["config"]["progress_bar"],
             )
-

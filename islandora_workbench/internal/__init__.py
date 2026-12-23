@@ -1,4 +1,5 @@
 """Internal checks and functions for Islandora Workbench."""
+
 import logging
 import os
 import sys
@@ -99,7 +100,13 @@ class Reporter:
         :param log_only: If True, only log the message without printing to console
         :param print_only: If True, only print the message to console without logging
         """
-        self._process_message(message, log_message=log_message, log_only=log_only, print_only=print_only, level="debug")
+        self._process_message(
+            message,
+            log_message=log_message,
+            log_only=log_only,
+            print_only=print_only,
+            level="debug",
+        )
 
     def info(self, message, log_message=None, log_only=False, print_only=False):
         """Log an info message.
@@ -108,7 +115,13 @@ class Reporter:
         :param log_only: If True, only log the message without printing to console
         :param print_only: If True, only print the message to console without logging
         """
-        self._process_message(message, log_message=log_message, log_only=log_only, print_only=print_only, level="info")
+        self._process_message(
+            message,
+            log_message=log_message,
+            log_only=log_only,
+            print_only=print_only,
+            level="info",
+        )
 
     def warning(self, message, log_message=None, log_only=False, print_only=False):
         """Log a warning message.
@@ -117,18 +130,28 @@ class Reporter:
         :param log_only: If True, only log the message without printing to console
         :param print_only: If True, only print the message to console without logging
         """
-        self._process_message(message, log_message=log_message, log_only=log_only, print_only=print_only, level="warning")
+        self._process_message(
+            message,
+            log_message=log_message,
+            log_only=log_only,
+            print_only=print_only,
+            level="warning",
+        )
 
     def error(self, message, log_message=None, log_only=False, print_only=False):
         """Log an error message.
-                :param message: Message to be logged
-                :param log_message: Optional message to be logged (if different from message)
-                :param log_only: If True, only log the message without printing to console
-                :param print_only: If True, only print the message to console without logging
-                """
-        self._process_message(message, log_message=log_message, log_only=log_only, level="error")
+        :param message: Message to be logged
+        :param log_message: Optional message to be logged (if different from message)
+        :param log_only: If True, only log the message without printing to console
+        :param print_only: If True, only print the message to console without logging
+        """
+        self._process_message(
+            message, log_message=log_message, log_only=log_only, level="error"
+        )
 
-    def _process_message(self, message, log_message=None, print_only=False, log_only=False, level="info"):
+    def _process_message(
+        self, message, log_message=None, print_only=False, log_only=False, level="info"
+    ):
         """Process the message for logging and/or console output.
         :param message: Message to be logged
         :param log_message: Optional message to be logged (if different from message)
@@ -150,6 +173,7 @@ class Reporter:
         if print_only or not log_only:
             # Prepend the level to the message for console output (i.e. info => Info, error => Error, etc.)
             self.console.print(level[0].upper() + level[1:] + ": " + message)
+
 
 class ResponseTimeTracker:
     """A class to track and calculate the average response time of the most recent HTTP requests."""
@@ -187,7 +211,10 @@ def get_integration_module_version(ctx: dict) -> Union[str, bool]:
         The version number string (i.e., may contain -dev, etc.) from the
         Islandora Workbench Integration module.
     """
-    if "INTEGRATION_MODULE_VERSION" not in ctx.keys() or ctx["INTEGRATION_MODULE_VERSION"] is None:
+    if (
+        "INTEGRATION_MODULE_VERSION" not in ctx.keys()
+        or ctx["INTEGRATION_MODULE_VERSION"] is None
+    ):
         url = ctx["config"]["host"] + "/islandora_workbench_integration/version"
         response = issue_request(ctx, "GET", url)
         if response.status_code == 200:

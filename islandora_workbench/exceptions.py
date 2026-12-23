@@ -18,10 +18,12 @@ class WorkbenchValidationException(Exception):
     def wrapped(self) -> bool:
         return self._wrapped
 
+
 class WorkbenchValidationWarning(WorkbenchValidationException):
     """Custom exception for validation warnings in Workbench."""
 
     pass
+
 
 class WorkbenchException(Exception):
     """Custom exception for general Workbench errors."""

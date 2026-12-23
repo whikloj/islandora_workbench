@@ -1,4 +1,5 @@
 """Class to encapsulate Workbench configuration definitions."""
+
 import argparse
 import logging
 import os
@@ -25,20 +26,16 @@ def generate_logger(config: dict):
 
     handler = logging.FileHandler(
         filename=config["log_file_path"],
-        mode=config["log_file_mode"] if "log_file_mode" in config else "a", encoding="utf-8"
+        mode=config["log_file_mode"] if "log_file_mode" in config else "a",
+        encoding="utf-8",
     )
     fmt_str = (
         "%(asctime)s - %(levelname)s - %(filename)s - %(lineno)d - %(message)s"
         if "log_file_name_and_line_number" in config
-           and config["log_file_name_and_line_number"] is True else
-        "%(asctime)s - %(levelname)s - %(message)s"
+        and config["log_file_name_and_line_number"] is True
+        else "%(asctime)s - %(levelname)s - %(message)s"
     )
-    handler.setFormatter(
-        logging.Formatter(
-            fmt=fmt_str,
-            datefmt="%d-%b-%y %H:%M:%S"
-        )
-    )
+    handler.setFormatter(logging.Formatter(fmt=fmt_str, datefmt="%d-%b-%y %H:%M:%S"))
     logger.addHandler(handler)
     return logger
 
@@ -155,8 +152,12 @@ class WorkbenchConfig:
                                     credentials["password"],
                                 )
                         except YAMLError as exc:
-                            self.get_logger().error(f"\nYAML parsing error in credentials file\nException type: {type(exc).__name__}\n{exc}")
-                            raise WorkbenchException(f"There appears to be a YAML syntax error in your credentials file, {credentials_file_path}. See workbench.log for details.")
+                            self.get_logger().error(
+                                f"\nYAML parsing error in credentials file\nException type: {type(exc).__name__}\n{exc}"
+                            )
+                            raise WorkbenchException(
+                                f"There appears to be a YAML syntax error in your credentials file, {credentials_file_path}. See workbench.log for details."
+                            )
             else:
                 try:
                     password = getpass(
@@ -354,7 +355,9 @@ class WorkbenchConfig:
                 )
                 yaml_error = f"\nYAML parsing error in configuration file\nException type: {type(exc).__name__}\n{exc}"
                 self.get_logger().error(yaml_error)
-                raise WorkbenchException("YAML parsing error in configuration file. See workbench log for details.")
+                raise WorkbenchException(
+                    "YAML parsing error in configuration file. See workbench log for details."
+                )
 
         # 'media_file_fields' has been replaced with 'media_fields' and 'media_type_file_fields'.
         # This is aliasing code that can be removed at some point in the future.
@@ -640,9 +643,13 @@ def do_overrides(ctx: dict, args: argparse.Namespace):
     :param args: The command-line arguments parsed by argparse.
     """
     if ctx["config"]["remove_password_from_config_file"] is True:
-        with open(ctx["config"]["config_file"], "r+") as config_file_to_remove_password_from_fh:
+        with open(
+            ctx["config"]["config_file"], "r+"
+        ) as config_file_to_remove_password_from_fh:
             config_file_contents = config_file_to_remove_password_from_fh.readlines()
-            config_file_contents = [line for line in config_file_contents if not line.startswith("password")]
+            config_file_contents = [
+                line for line in config_file_contents if not line.startswith("password")
+            ]
             config_file_to_remove_password_from_fh.seek(0)
             config_file_to_remove_password_from_fh.writelines(config_file_contents)
             config_file_to_remove_password_from_fh.truncate()
@@ -665,9 +672,13 @@ def do_overrides(ctx: dict, args: argparse.Namespace):
     if args.csv_stop_row is not None:
         ctx["config"]["csv_stop_row"] = int(args.csv_stop_row)
     if args.recovery_mode_starting_from_node_id is not None:
-        ctx["config"]["recovery_mode_starting_from_node_id"] = args.recovery_mode_starting_from_node_id
+        ctx["config"][
+            "recovery_mode_starting_from_node_id"
+        ] = args.recovery_mode_starting_from_node_id
     if args.skip_user_prompts:
         ctx["config"]["skip_user_prompts"] = True
+    if args.contactsheet:
+        ctx["config"]["task"] = "contactsheet"
     if args.quick_delete_node is not None:
         ctx["config"]["quick_delete_node_id"] = args.quick_delete_node
         ctx["config"]["task"] = "quick_delete_node"

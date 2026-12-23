@@ -16,6 +16,7 @@ from islandora_workbench.utils import get_config_file_identifier
 
 """This file contains functions for supporting the reading and writing of preprocessed CSV files and their associated metadata sidecar files."""
 
+
 def read_meta(meta_path: str) -> Union[dict, None]:
     """Read the metadata from a sidecar file.
 
@@ -30,6 +31,7 @@ def read_meta(meta_path: str) -> Union[dict, None]:
             return None
     return None
 
+
 def get_csv_cache_path(config: dict, source_file_path: str) -> str:
     """
     Get the path of the preprocessed CSV file.
@@ -40,6 +42,7 @@ def get_csv_cache_path(config: dict, source_file_path: str) -> str:
     """
     temp_dir = config.get("temp_dir", tempfile.gettempdir())
     return os.path.join(temp_dir, os.path.basename(source_file_path)) + ".preprocessed"
+
 
 def get_config_hash_path(ctx: dict) -> str:
     """
@@ -52,7 +55,9 @@ def get_config_hash_path(ctx: dict) -> str:
     return get_csv_cache_path(ctx["config"], source_file) + ".hash"
 
 
-def get_source_file_path(ctx: dict, csv_file_target: str = "node_fields", file_path: Optional[str] = None) -> str:
+def get_source_file_path(
+    ctx: dict, csv_file_target: str = "node_fields", file_path: Optional[str] = None
+) -> str:
     """Resolve the actual source file path for the CSV file.
 
     :param ctx: dict - The context dictionary containing the configuration and logger.
@@ -61,9 +66,15 @@ def get_source_file_path(ctx: dict, csv_file_target: str = "node_fields", file_p
     :return: str - The resolved source file path.
     :raise FileNotFoundError: If the source file path cannot be resolved.
     """
-    local_file_path = ctx["config"]["input_csv"] if csv_file_target == "node_fields" else file_path
+    local_file_path = (
+        ctx["config"]["input_csv"] if csv_file_target == "node_fields" else file_path
+    )
 
-    if os.path.isabs(local_file_path) and os.path.exists(local_file_path) and os.path.isfile(local_file_path):
+    if (
+        os.path.isabs(local_file_path)
+        and os.path.exists(local_file_path)
+        and os.path.isfile(local_file_path)
+    ):
         return local_file_path
     elif local_file_path.startswith("http") or local_file_path.endswith(".xlsx"):
         # For Google Sheets, etc.
@@ -80,13 +91,19 @@ def get_source_file_path(ctx: dict, csv_file_target: str = "node_fields", file_p
         temp_local = os.path.join(ctx["config"]["input_dir"], local_file_path)
         if not os.path.isabs(temp_local):
             temp_local = os.path.abspath(temp_local)
-        if not os.path.isabs(temp_local) or not os.path.exists(temp_local) or not os.path.isfile(temp_local):
+        if (
+            not os.path.isabs(temp_local)
+            or not os.path.exists(temp_local)
+            or not os.path.isfile(temp_local)
+        ):
             temp_local = os.path.join(os.getcwd(), temp_local)
         if os.path.exists(temp_local) and os.path.isfile(temp_local):
             return temp_local
 
+    raise FileNotFoundError(
+        "Unable to resolve source file path for CSV file: " + local_file_path
+    )
 
-    raise FileNotFoundError("Unable to resolve source file path for CSV file: " + local_file_path)
 
 def write_meta_sidecar(meta_path: str, meta: dict):
     """Write the metadata to a sidecar file.
@@ -113,7 +130,9 @@ def get_extracted_csv_file_path(config: dict) -> str:
     elif config["input_csv"].endswith("xlsx"):
         exported_csv_filename = config["excel_csv_filename"]
     else:
-        raise ValueError(f"Invalid input_csv value: {config['input_csv']}. Must be a Google Sheet URL or an Excel file path.")
+        raise ValueError(
+            f"Invalid input_csv value: {config['input_csv']}. Must be a Google Sheet URL or an Excel file path."
+        )
 
     if os.environ.get("ISLANDORA_WORKBENCH_SECONDARY_TASKS") is not None:
         secondary_tasks = json.loads(os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"])
@@ -132,7 +151,9 @@ def get_csv_from_excel(ctx: dict) -> None:
     if os.path.isabs(ctx["config"]["input_csv"]):
         input_excel_path = ctx["config"]["input_csv"]
     else:
-        input_excel_path = os.path.join(ctx["config"]["input_dir"], ctx["config"]["input_csv"])
+        input_excel_path = os.path.join(
+            ctx["config"]["input_dir"], ctx["config"]["input_csv"]
+        )
 
     if not os.path.exists(input_excel_path):
         message = "Error: Excel file " + input_excel_path + " not found."
@@ -158,10 +179,14 @@ def get_csv_from_excel(ctx: dict) -> None:
 
     if os.environ.get("ISLANDORA_WORKBENCH_SECONDARY_TASKS") is not None:
         secondary_tasks = json.loads(os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"])
-        if os.path.abspath(ctx["config"]["current_config_file_path"]) in secondary_tasks:
+        if (
+            os.path.abspath(ctx["config"]["current_config_file_path"])
+            in secondary_tasks
+        ):
             config_file_id = get_config_file_identifier(ctx["config"])
             exported_csv_path = os.path.join(
-                ctx["config"]["temp_dir"], ctx["config"]["excel_csv_filename"] + "." + config_file_id
+                ctx["config"]["temp_dir"],
+                ctx["config"]["excel_csv_filename"] + "." + config_file_id,
             )
         else:
             exported_csv_path = os.path.join(
@@ -187,14 +212,15 @@ def get_csv_from_excel(ctx: dict) -> None:
     )
 
 
-
 def get_csv_from_google_sheet(ctx: dict) -> None:
     """Read the input Google Sheet as a Google Sheet URL and write it out as CSV.
     Parameters
     :param ctx: dict - The context dictionary containing the configuration and logger.
     """
     url_parts = ctx["config"]["input_csv"].split("/")
-    url_parts[6] = "export?gid=" + str(ctx["config"]["google_sheets_gid"]) + "&format=csv"
+    url_parts[6] = (
+        "export?gid=" + str(ctx["config"]["google_sheets_gid"]) + "&format=csv"
+    )
     csv_url = "/".join(url_parts)
     response = requests.get(url=csv_url, allow_redirects=True)
 
@@ -219,7 +245,10 @@ def get_csv_from_google_sheet(ctx: dict) -> None:
 
     if os.environ.get("ISLANDORA_WORKBENCH_SECONDARY_TASKS") is not None:
         secondary_tasks = json.loads(os.environ["ISLANDORA_WORKBENCH_SECONDARY_TASKS"])
-        if os.path.abspath(ctx["config"]["current_config_file_path"]) in secondary_tasks:
+        if (
+            os.path.abspath(ctx["config"]["current_config_file_path"])
+            in secondary_tasks
+        ):
             config_file_id = get_config_file_identifier(ctx["config"])
             exported_csv_path = os.path.join(
                 ctx["config"]["temp_dir"],
@@ -252,14 +281,27 @@ def fingerprint(config: dict, source_file_path: str) -> str:
     :return: str - The hash.
     """
     # Configuration keys that does not affect the preprocessed CSV file should be ignored in the hash calculation.
-    config_keys_to_ignore = ["check", "check_lock_file_path", "secondary_tasks", "contactsheet", "contact_sheet_output_dir"]
+    config_keys_to_ignore = [
+        "check",
+        "check_lock_file_path",
+        "secondary_tasks",
+        "contactsheet",
+        "contact_sheet_output_dir",
+    ]
     config_copy = copy.deepcopy(config)
     # Remove keys that should not be included in the hash calculation
     for key in config_keys_to_ignore:
         config_copy.pop(key, None)
 
-    effective_config = {"file_path": source_file_path, **config_copy, }
+    effective_config = {
+        "file_path": source_file_path,
+        **config_copy,
+    }
     config_json = json.dumps(
-        effective_config, sort_keys=True, default=str, separators=(",", ":"), )
+        effective_config,
+        sort_keys=True,
+        default=str,
+        separators=(",", ":"),
+    )
     config_hash = hashlib.sha256(config_json.encode()).hexdigest()
     return config_hash

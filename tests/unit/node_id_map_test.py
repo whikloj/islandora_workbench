@@ -27,7 +27,10 @@ class TestNodeIdMap:
         assert node_map.db_path == f"{tmp_path}/workbench_unit_tests.db"
         assert len(test_reporter.messages) == 1
         assert test_reporter.messages[0][0] == "info"
-        assert test_reporter.messages[0][1] == f"Creating new NodeIdMap database at {tmp_path}/workbench_unit_tests.db."
+        assert (
+            test_reporter.messages[0][1]
+            == f"Creating new NodeIdMap database at {tmp_path}/workbench_unit_tests.db."
+        )
 
     def test_startup_with_existing_path(self, tmp_path):
         config = self.base_config
@@ -43,7 +46,10 @@ class TestNodeIdMap:
         assert node_map.db_path == f"{tmp_path}/workbench_unit_tests.db"
         assert len(test_reporter.messages) == 1
         assert test_reporter.messages[0][0] == "info"
-        assert test_reporter.messages[0][1] == f"Using existing NodeIdMap database at {tmp_path}/workbench_unit_tests.db."
+        assert (
+            test_reporter.messages[0][1]
+            == f"Using existing NodeIdMap database at {tmp_path}/workbench_unit_tests.db."
+        )
 
     def test_startup_without_config_key(self):
         context = dict()
@@ -53,4 +59,7 @@ class TestNodeIdMap:
         with pytest.raises(ValueError) as excinfo:
             NodeIdMap(context)
 
-        assert str(excinfo.value) == "Missing required configuration option: csv_id_to_node_id_map_path"
+        assert (
+            str(excinfo.value)
+            == "Missing required configuration option: csv_id_to_node_id_map_path"
+        )

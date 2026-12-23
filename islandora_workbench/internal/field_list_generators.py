@@ -1,5 +1,6 @@
 """Generate lists of fields based on their field type and presence in the CSV file."""
 
+
 def generate_geolocation_field_list(
     field_definitions: dict, field_names_in_csv: list
 ) -> list:
@@ -13,9 +14,7 @@ def generate_geolocation_field_list(
     )
 
 
-def generate_link_field_list(
-    field_definitions: dict, field_names_in_csv: list
-) -> list:
+def generate_link_field_list(field_definitions: dict, field_names_in_csv: list) -> list:
     """Generate a list of link fields that are present in the CSV file.
     Parameters:
     :param field_definitions: dict - the field definitions from Drupal
@@ -37,9 +36,7 @@ def generate_authority_link_field_list(
     )
 
 
-def generate_edtf_field_list(
-    field_definitions: dict, field_names_in_csv: list
-) -> list:
+def generate_edtf_field_list(field_definitions: dict, field_names_in_csv: list) -> list:
     """Generate a list of EDTF fields that are present in the CSV file.
     Parameters:
     :param field_definitions: dict - the field definitions from Drupal
@@ -116,7 +113,10 @@ def generate_typed_relation_field_list(
         and key in csv_column_headers
     ]
 
-def generate_text_with_allowed_field_list(field_definitions: dict, csv_column_headers: list) -> dict:
+
+def generate_text_with_allowed_field_list(
+    field_definitions: dict, csv_column_headers: list
+) -> dict:
     """Generate a list of fields that have allowed values defined in their field definitions and are present in the CSV file.
     :param field_definitions: dict - the field definitions from Drupal
     :param csv_column_headers: list - the list of column headers in the CSV file
@@ -125,10 +125,15 @@ def generate_text_with_allowed_field_list(field_definitions: dict, csv_column_he
     return {
         key: field_definitions[key]["allowed_values"]
         for key in csv_column_headers
-        if key in field_definitions and "allowed_values" in field_definitions[key] and field_definitions[key]["allowed_values"] is not None
-        }
+        if key in field_definitions
+        and "allowed_values" in field_definitions[key]
+        and field_definitions[key]["allowed_values"] is not None
+    }
 
-def generate_max_length_field_list(field_definitions: dict, csv_column_headers: list) -> dict:
+
+def generate_max_length_field_list(
+    field_definitions: dict, csv_column_headers: list
+) -> dict:
     """Generate a dictionary of fields that have a max_length defined in their field definitions and are present in the CSV file.
     :param field_definitions: dict - the field definitions from Drupal
     :param csv_column_headers: list - the list of column headers in the CSV file
@@ -137,10 +142,15 @@ def generate_max_length_field_list(field_definitions: dict, csv_column_headers: 
     return {
         key: field_definitions[key]["max_length"]
         for key in csv_column_headers
-        if key in field_definitions and "max_length" in field_definitions[key] and field_definitions[key]["max_length"] is not None
+        if key in field_definitions
+        and "max_length" in field_definitions[key]
+        and field_definitions[key]["max_length"] is not None
     }
 
-def generate_numeric_field_list(field_definitions: dict, csv_column_headers: list) -> dict:
+
+def generate_numeric_field_list(
+    field_definitions: dict, csv_column_headers: list
+) -> dict:
     """Generate a list of numeric fields that are present in the CSV file.
     :param field_definitions: dict - the field definitions from Drupal
     :param csv_column_headers: list - the list of column headers in the CSV file
@@ -149,8 +159,11 @@ def generate_numeric_field_list(field_definitions: dict, csv_column_headers: lis
     return {
         key: field_definitions[key]["field_type"] in ["decimal", "float"]
         for key in csv_column_headers
-        if key in field_definitions and "field_type" in field_definitions[key] and field_definitions[key]["field_type"] in ["decimal", "float", "integer"]
+        if key in field_definitions
+        and "field_type" in field_definitions[key]
+        and field_definitions[key]["field_type"] in ["decimal", "float", "integer"]
     }
+
 
 def generate_media_field_list(config: dict, csv_column_headers: list) -> dict:
     """Generate a list of media fields that are present in the CSV file.
@@ -158,8 +171,4 @@ def generate_media_field_list(config: dict, csv_column_headers: list) -> dict:
     :param csv_column_headers: list - the list of column headers in the CSV file
     :return: dict - a dictionary where keys are field names and values are media bundles parsed from the field_name
     """
-    return {
-        k: k.split(":")[1]
-        for k in csv_column_headers
-        if k.startswith("media:")
-    }
+    return {k: k.split(":")[1] for k in csv_column_headers if k.startswith("media:")}

@@ -6,15 +6,38 @@ import requests
 
 from islandora_workbench.checks.validation import validate_media_track_value
 from islandora_workbench.drupal import FILE_FIELDS
-from islandora_workbench.drupal.client import find_term_in_vocab, ping_media_bundle, get_term_uri, \
-    get_all_representations_of_term, get_mid_from_media_url_alias, ping_media
+from islandora_workbench.drupal.client import (
+    find_term_in_vocab,
+    ping_media_bundle,
+    get_term_uri,
+    get_all_representations_of_term,
+    get_mid_from_media_url_alias,
+    ping_media,
+)
 from islandora_workbench.drupal.file import create_file
-from islandora_workbench.drupal.node import get_nid_from_url_alias, get_node_title_from_nid
+from islandora_workbench.drupal.node import (
+    get_nid_from_url_alias,
+    get_node_title_from_nid,
+)
 from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.external_scripts import execute_entity_post_task_script
-from islandora_workbench.utils import check_file_exists, value_is_numeric, get_mimetype_from_extension, clean_image_alt_text, split_media_track_string
-from islandora_workbench.drupal.utils import get_preprocessed_file_path, get_term_id_from_uri, issue_request, \
-    set_media_type, get_media_list, resolve_media_use_term_id, find_file_url_in_media, get_oembed_media_types
+from islandora_workbench.utils import (
+    check_file_exists,
+    value_is_numeric,
+    get_mimetype_from_extension,
+    clean_image_alt_text,
+    split_media_track_string,
+)
+from islandora_workbench.drupal.utils import (
+    get_preprocessed_file_path,
+    get_term_id_from_uri,
+    issue_request,
+    set_media_type,
+    get_media_list,
+    resolve_media_use_term_id,
+    find_file_url_in_media,
+    get_oembed_media_types,
+)
 
 
 def create_media(
@@ -24,7 +47,7 @@ def create_media(
     node_id: str,
     csv_row: dict,
     media_use_tid: Union[int, str, None] = None,
-    media_type: Optional[str] = None
+    media_type: Optional[str] = None,
 ) -> Union[int, bool, None]:
     """Creates a media in Drupal.
 
@@ -109,16 +132,16 @@ def create_media(
 
     if filename.startswith("http"):
         if file_result > 0:
-            if ("use_node_title_for_remote_filename" in config and config[
-                "use_node_title_for_remote_filename"] is True):
+            if (
+                "use_node_title_for_remote_filename" in config
+                and config["use_node_title_for_remote_filename"] is True
+            ):
                 # CSVs for add_media tasks don't contain 'title', so we need to get it.
                 title = get_node_title_from_nid(ctx, node_id)
                 if title is False:
                     message = f"Cannot access node {node_id}, so cannot get its title for use in media filename. Using filename instead."
                     ctx["log"].warning(message)
-                    csv_row["title"] = os.path.basename(
-                        csv_row[file_fieldname].strip()
-                    )
+                    csv_row["title"] = os.path.basename(csv_row[file_fieldname].strip())
                 else:
                     csv_row["title"] = title
             filename = get_preprocessed_file_path(
@@ -139,9 +162,13 @@ def create_media(
         for media_use_term in media_use_terms:
             if value_is_numeric(media_use_term):
                 media_use_tids.append(media_use_term)
-            if not value_is_numeric(media_use_term) and media_use_term.strip().startswith("http"):
+            if not value_is_numeric(
+                media_use_term
+            ) and media_use_term.strip().startswith("http"):
                 media_use_tids.append(get_term_id_from_uri(ctx, media_use_term))
-            if not value_is_numeric(media_use_term) and not media_use_term.strip().startswith("http"):
+            if not value_is_numeric(
+                media_use_term
+            ) and not media_use_term.strip().startswith("http"):
                 media_use_tids.append(
                     find_term_in_vocab(
                         ctx, "islandora_media_use", media_use_term.strip()
@@ -473,7 +500,8 @@ def create_media(
                     f'Media not created, POST request to "{media_endpoint_path}" returned an HTTP status code of "{media_response.status_code}" and a response body of {media_response.content}.'
                 )
                 ctx["log"].error(
-                    f'JSON request body used in previous POST to "{media_endpoint_path}" was {media_json}.', log_only=True
+                    f'JSON request body used in previous POST to "{media_endpoint_path}" was {media_json}.',
+                    log_only=True,
                 )
 
             if len(media_use_tids) > 1:
@@ -556,8 +584,8 @@ def get_node_media_ids(
                 )
                 media_use_tids[i] = media_use_tid_info["term_id"]
             elif (
-                    value_is_numeric(media_use_tids[i]) is False
-                    and media_use_tids[i].strip().startswith("http") is False
+                value_is_numeric(media_use_tids[i]) is False
+                and media_use_tids[i].strip().startswith("http") is False
             ):
                 media_use_tid_info = get_all_representations_of_term(
                     ctx["config"],
@@ -600,7 +628,9 @@ def remove_media_and_file(ctx: dict, media_id: Union[int, str]) -> Union[int, bo
     """
     # First get the media JSON.
     if ctx["config"]["standalone_media_url"] is True:
-        get_media_url = ctx["config"]["host"] + "/media/" + str(media_id) + "?_format=json"
+        get_media_url = (
+            ctx["config"]["host"] + "/media/" + str(media_id) + "?_format=json"
+        )
     else:
         get_media_url = (
             ctx["config"]["host"] + "/media/" + str(media_id) + "/edit?_format=json"
@@ -637,7 +667,9 @@ def remove_media_and_file(ctx: dict, media_id: Union[int, str]) -> Union[int, bo
             break
 
     # Delete the file first.
-    file_response = {}  # Define the variable as we need to check it later when deleting the media.
+    file_response = (
+        {}
+    )  # Define the variable as we need to check it later when deleting the media.
     if file_id is not None:
         file_endpoint = (
             ctx["config"]["host"] + "/entity/file/" + str(file_id) + "?_format=json"
@@ -665,10 +697,10 @@ def remove_media_and_file(ctx: dict, media_id: Union[int, str]) -> Union[int, bo
         ):
             for track_file in get_media_response_body[track_file_field]:
                 track_file_id = track_file["target_id"]
-                track_file_endpoint = f"{ctx['config']['host']}/entity/file/{track_file_id}?_format=json"
-                track_file_response = issue_request(
-                    ctx, "DELETE", track_file_endpoint
+                track_file_endpoint = (
+                    f"{ctx['config']['host']}/entity/file/{track_file_id}?_format=json"
                 )
+                track_file_response = issue_request(ctx, "DELETE", track_file_endpoint)
                 if track_file_response.status_code == 204:
                     ctx["log"].info(
                         f"Media track file {track_file_id} (from media {media_id}) deleted."
@@ -723,11 +755,15 @@ def patch_media_use_terms(
     if ctx["config"]["standalone_media_url"] is True:
         endpoint = ctx["config"]["host"] + "/media/" + str(media_id) + "?_format=json"
     else:
-        endpoint = ctx["config"]["host"] + "/media/" + str(media_id) + "/edit?_format=json"
+        endpoint = (
+            ctx["config"]["host"] + "/media/" + str(media_id) + "/edit?_format=json"
+        )
     headers = {"Content-Type": "application/json"}
     response = issue_request(ctx, "PATCH", endpoint, headers, media_json)
     if response.status_code == 200:
-        ctx["log"].info(f"Media {endpoint} Islandora Media Use terms updated.", log_only=True)
+        ctx["log"].info(
+            f"Media {endpoint} Islandora Media Use terms updated.", log_only=True
+        )
     else:
         ctx["log"].warning(f"Media {endpoint} Islandora Media Use terms not updated.")
 
@@ -753,6 +789,7 @@ def patch_media_fields(
 
     return patch_media(ctx, media_id, media_json)
 
+
 def patch_media(ctx: dict, media_id: Union[int, str], media_json: dict) -> dict:
     """Patch the media entity with the provided JSON.
     :param ctx: dict - The configuration settings and logging context.
@@ -763,9 +800,13 @@ def patch_media(ctx: dict, media_id: Union[int, str], media_json: dict) -> dict:
     return_dict = {}
     if len(media_json) > 1:
         if ctx["config"]["standalone_media_url"] is True:
-            endpoint = ctx["config"]["host"] + "/media/" + str(media_id) + "?_format=json"
+            endpoint = (
+                ctx["config"]["host"] + "/media/" + str(media_id) + "?_format=json"
+            )
         else:
-            endpoint = ctx["config"]["host"] + "/media/" + str(media_id) + "/edit?_format=json"
+            endpoint = (
+                ctx["config"]["host"] + "/media/" + str(media_id) + "/edit?_format=json"
+            )
         headers = {"Content-Type": "application/json"}
         response = issue_request(ctx, "PATCH", endpoint, headers, media_json)
         return_dict = {
@@ -779,6 +820,7 @@ def patch_media(ctx: dict, media_id: Union[int, str], media_json: dict) -> dict:
                 f"Media {endpoint} fields not updated to match parent node's."
             )
     return return_dict
+
 
 def get_media_file_url(
     ctx: dict,
@@ -816,7 +858,7 @@ def get_media_file_url(
         if head_response.status_code != 200:
             ctx["log"].error(
                 f"URL validation failed for node {node_id}: {file_url} (HTTP {head_response.status_code})",
-                log_only=True
+                log_only=True,
             )
             return False
     except Exception as e:
@@ -845,11 +887,14 @@ def get_media(ctx: dict, media_id: Union[str, int]) -> dict:
     else:
         ctx["log"].error(
             f"Failed to retrieve media {media_id} from {endpoint} (HTTP {response.status_code})",
-            log_only=True
+            log_only=True,
         )
         return {}
 
-def delete_media_file(ctx: dict, media_id: Union[str, int], file_id: Union[str, int]) -> bool:
+
+def delete_media_file(
+    ctx: dict, media_id: Union[str, int], file_id: Union[str, int]
+) -> bool:
     """Delete the file associated with a media entity in Drupal.
     Parameters
     :param ctx: dict - The configuration settings and logging context.
@@ -861,16 +906,16 @@ def delete_media_file(ctx: dict, media_id: Union[str, int], file_id: Union[str, 
     file_response = issue_request(ctx, "DELETE", file_endpoint)
     if file_response.status_code == 204:
         ctx["log"].info(
-            f"File {file_id} (from media {media_id}) deleted.",
-            log_only=True
+            f"File {file_id} (from media {media_id}) deleted.", log_only=True
         )
         return True
     else:
         ctx["log"].error(
             f"File {file_id} (from media {media_id}) not deleted (HTTP response code {file_response.status_code}).",
-            log_only=True
+            log_only=True,
         )
         return False
+
 
 def find_file_id_in_media(media_json: dict) -> Union[None, int]:
     """Find the file ID in a media JSON response.
@@ -898,7 +943,6 @@ def get_media_field_values(ctx: dict, media_id: Union[int, str]) -> dict:
     return media_fields
 
 
-
 def extract_media_id(ctx: dict, media_csv_row: dict) -> Union[str, None]:
     """Extract the media entity's ID from the CSV row.
 
@@ -919,7 +963,9 @@ def extract_media_id(ctx: dict, media_csv_row: dict) -> Union[str, None]:
         return None
 
     if not media_csv_row["media_id"]:  # Media ID column is present but empty
-        ctx["log"].error("Row with empty media_id column detected in CSV file.", log_only=True)
+        ctx["log"].error(
+            "Row with empty media_id column detected in CSV file.", log_only=True
+        )
         return None
 
     # If media ID is not numeric, assume it is a media URL alias.
@@ -929,7 +975,8 @@ def extract_media_id(ctx: dict, media_csv_row: dict) -> Union[str, None]:
         # Media URL alias does not exist.
         if media_id is False:
             ctx["log"].error(
-                f"Media URL alias {media_csv_row['media_id']} does not exist.", log_only=True
+                f"Media URL alias {media_csv_row['media_id']} does not exist.",
+                log_only=True,
             )
             return None
         else:
@@ -938,10 +985,10 @@ def extract_media_id(ctx: dict, media_csv_row: dict) -> Union[str, None]:
     else:
         media_response_code = ping_media(ctx, media_csv_row["media_id"])
         if media_response_code is not True:
-            ctx["log"].error(f"Media ID {media_csv_row['media_id']} does not exist.", log_only=True)
+            ctx["log"].error(
+                f"Media ID {media_csv_row['media_id']} does not exist.", log_only=True
+            )
             return None
         # If media ID exists, use it as is (since this is a string)
         else:
             return media_csv_row["media_id"]
-
-

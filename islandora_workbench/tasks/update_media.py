@@ -6,8 +6,13 @@ from islandora_workbench.drupal.field_definitions import get_field_definitions
 from islandora_workbench.drupal.utils import get_term_id_from_uri, set_media_type
 from islandora_workbench.drupal.fields import WorkbenchFieldFactory, ping_term
 from islandora_workbench.drupal.file import delete_file, create_file
-from islandora_workbench.drupal.media import get_media, find_file_id_in_media, delete_media_file, patch_media, \
-    get_media_field_values
+from islandora_workbench.drupal.media import (
+    get_media,
+    find_file_id_in_media,
+    delete_media_file,
+    patch_media,
+    get_media_field_values,
+)
 from islandora_workbench.exceptions import WorkbenchValidationException
 from islandora_workbench.tasks import Task
 from islandora_workbench.tasks.base import validate_media_type_and_extensions
@@ -17,8 +22,15 @@ from islandora_workbench.utils import check_file_exists, value_is_numeric
 class UpdateMediaTask(Task):
 
     name = "update_media"
-    required_fields = ("media_id")
-    required_config_keys = ("task", "host", "username", "password", "input_csv", "media_type")
+    required_fields = "media_id"
+    required_config_keys = (
+        "task",
+        "host",
+        "username",
+        "password",
+        "input_csv",
+        "media_type",
+    )
 
     def __init__(self, ctx: dict):
         super().__init__(ctx)
@@ -26,18 +38,29 @@ class UpdateMediaTask(Task):
         self.check_log_message = f"Starting {self.ctx['config']['task']} task ({self.ctx['config']['update_mode']}) using config file: {self.ctx['config']['config_file_path']}"
         self.field_configs["entity_field_definitions"] = get_field_definitions(
             self.ctx, "media", self.ctx["config"]["media_type"]
-            )
-        self.field_configs["additional_files"] = self.ctx["config"].get("additional_files", {})
+        )
+        self.field_configs["additional_files"] = self.ctx["config"].get(
+            "additional_files", {}
+        )
 
     def general_checks(self):
-        if self.ctx["config"]["nodes_only"] is False and self.ctx["config"]["keep_filename_parent_directory"] is False:
+        if (
+            self.ctx["config"]["nodes_only"] is False
+            and self.ctx["config"]["keep_filename_parent_directory"] is False
+        ):
             self.ctx["log"].info(
                 "Parent directory names for files will not be used when creating Drupal media, but the directory names will appear in Workbench messages and log entries."
             )
 
         base_media_fields = ["status", "uid", "langcode"]
-        possible_fields = base_media_fields + list(self.field_configs["entity_field_definitions"].keys()) + list(self.required_fields)
-        extra_fields = [f for f in self.ctx["csv"].field_names if f not in possible_fields]
+        possible_fields = (
+            base_media_fields
+            + list(self.field_configs["entity_field_definitions"].keys())
+            + list(self.required_fields)
+        )
+        extra_fields = [
+            f for f in self.ctx["csv"].field_names if f not in possible_fields
+        ]
         if len(extra_fields) > 0:
             message = f'CSV column header(s) "{", ".join(extra_fields)}" does not match any Drupal field names in the "{self.ctx["config"]["media_type"]}" media type'
             self.ctx["log"].error(message)
@@ -45,36 +68,55 @@ class UpdateMediaTask(Task):
 
         self.ctx["log"].info("OK, CSV column headers match Drupal field names.")
 
-
     def row_checks(self, row: Union[dict, str], row_number: int):
 
         row_level_errors = []
         row_id = row[self.id_field]
 
-        if not (self.ctx["config"]["paged_content_from_directories"] or self.ctx["config"]["paged_content_from_directories_parents_exist"]):
+        if not (
+            self.ctx["config"]["paged_content_from_directories"]
+            or self.ctx["config"]["paged_content_from_directories_parents_exist"]
+        ):
             # validate files exist
             if "file" in row:
                 file_name = row["file"].strip()
                 # Check for and log empty 'file' values.
                 if len(file_name) == 0:
-                    message = ("CSV row with ID " + row[
-                        self.ctx["config"]["id_field"]] + ' contains an empty "file" value.')
+                    message = (
+                        "CSV row with ID "
+                        + row[self.ctx["config"]["id_field"]]
+                        + ' contains an empty "file" value.'
+                    )
                     self.ctx["log"].warning(message)
                 if not check_file_exists(self.ctx, file_name):
-                    prefix = "Remote file" if file_name.lower().startswith("http") else "Local file"
-                    message = (f'{prefix} "{file_name}" identified in CSV "file" column for row with ID "' +
-                               row_id + '" not found.')
+                    prefix = (
+                        "Remote file"
+                        if file_name.lower().startswith("http")
+                        else "Local file"
+                    )
+                    message = (
+                        f'{prefix} "{file_name}" identified in CSV "file" column for row with ID "'
+                        + row_id
+                        + '" not found.'
+                    )
                     if self.ctx["config"]["allow_missing_files"] is False:
                         self.ctx["log"].error(message)
                         if not self.ctx["config"]["perform_soft_checks"]:
                             row_level_errors.append(message)
 
                 media_type = set_media_type(self.ctx, row["file"].strip(), row)
-                validate_media_type_and_extensions(self.ctx, row["file"].strip(), media_type, self.field_configs["entity_field_definitions"])
-
+                validate_media_type_and_extensions(
+                    self.ctx,
+                    row["file"].strip(),
+                    media_type,
+                    self.field_configs["entity_field_definitions"],
+                )
 
     def general_process(self):
-        if self.ctx["config"]["nodes_only"] is False and self.ctx["config"]["keep_filename_parent_directory"] is False:
+        if (
+            self.ctx["config"]["nodes_only"] is False
+            and self.ctx["config"]["keep_filename_parent_directory"] is False
+        ):
             self.ctx["log"].info(
                 "Parent directory names for files will not be used when creating Drupal media, but the directory names will appear in Workbench messages and log entries."
             )
@@ -109,13 +151,17 @@ class UpdateMediaTask(Task):
             # Return the first node ID in the list of nodes the media entity is attached to
             node_id = media_body["field_media_of"][0]["target_id"]
         except KeyError:
-            self.ctx["log"].error(f"Unable to get parent node ID for media ID {media_id}. Skipping this row.")
+            self.ctx["log"].error(
+                f"Unable to get parent node ID for media ID {media_id}. Skipping this row."
+            )
             return
 
         # At this point we have the node ID of the parent node of the media.
         # We use this with the create_file function to create the media file on the server.
         file_id = create_file(self.ctx, row["file"], "file", row, node_id)
-        if file_id is False or file_id is None:  # If the file ID is invalid, skip this row.
+        if (
+            file_id is False or file_id is None
+        ):  # If the file ID is invalid, skip this row.
             self.ctx["log"].error(
                 f"Failed to create file for media ID {media_id}. Skipping this row."
             )
@@ -124,10 +170,19 @@ class UpdateMediaTask(Task):
         # Get the name of the field that corresponds to the media type (e.g. 'field_media_image' for media type 'image')
         try:
             media_field = self.ctx["config"]["media_type_file_fields"][media_type]
-            patch_request_json.update({media_field: [{"target_id": file_id, "target_type": "file", }]})
+            patch_request_json.update(
+                {
+                    media_field: [
+                        {
+                            "target_id": file_id,
+                            "target_type": "file",
+                        }
+                    ]
+                }
+            )
         except KeyError:
             self.ctx["log"].error(
-                f"Media type {media_type} does not have a corresponding file field in the \"media_type_file_fields\" configuration. Skipping this row."
+                f'Media type {media_type} does not have a corresponding file field in the "media_type_file_fields" configuration. Skipping this row.'
             )
             return
 
@@ -144,29 +199,39 @@ class UpdateMediaTask(Task):
                         f"Invalid track file value for media ID {media_id}. Skipping this row."
                     )
                     return
-                track_label, track_type, track_language, track_filepath = track_file.split(":")
+                track_label, track_type, track_language, track_filepath = (
+                    track_file.split(":")
+                )
 
                 # From the track file path, we can upload the file to the server and get the file ID.
                 file_id = create_file(
-                    self.ctx, track_filepath, self.ctx["config"]["media_track_file_fields"][media_type], row, node_id
+                    self.ctx,
+                    track_filepath,
+                    self.ctx["config"]["media_track_file_fields"][media_type],
+                    row,
+                    node_id,
                 )
                 if not file_id:
                     self.ctx["log"].error(
                         f"Failed to create file for media ID {media_id}. Skipping this row."
                     )
                     return
-                track_files_info.append({
-                    "target_id": file_id,
-                    "label": track_label,
-                    "kind": track_type,
-                    "srclang": track_language,
-                    "target_type": "file"
-                })
+                track_files_info.append(
+                    {
+                        "target_id": file_id,
+                        "label": track_label,
+                        "kind": track_type,
+                        "srclang": track_language,
+                        "target_type": "file",
+                    }
+                )
 
             # Now we'll get the JSON for the PATCH request to the track_file_field_name to update the track files.
             patch_request_json.update(
                 {
-                    self.ctx["config"]["media_track_file_fields"][media_type]: track_files_info
+                    self.ctx["config"]["media_track_file_fields"][
+                        media_type
+                    ]: track_files_info
                 }
             )
 
@@ -174,7 +239,9 @@ class UpdateMediaTask(Task):
         if "media_use_tid" in row:
             if row["media_use_tid"] != "":
                 # User expects us to update media use tid to the one provided in the CSV.
-                media_use_tids = row["media_use_tid"].split(self.ctx["config"]["subdelimiter"])
+                media_use_tids = row["media_use_tid"].split(
+                    self.ctx["config"]["subdelimiter"]
+                )
             else:
                 # User expects us to update media use tid to the default media use tid.
                 media_use_tids = str(self.ctx["config"]["media_use_tid"]).split(
@@ -187,7 +254,9 @@ class UpdateMediaTask(Task):
                 if not value_is_numeric(media_tid):
                     # Note that this call checks if the term exists by pinging it and returns False if it doesn't
                     tid = get_term_id_from_uri(self.ctx["config"], media_tid)
-                    if not tid:  # If media use term URL alias does not exist, skip updating media
+                    if (
+                        not tid
+                    ):  # If media use term URL alias does not exist, skip updating media
                         self.ctx["log"].error(
                             f"Media use term URL alias {media_tid} not found or not accessible, skipping updating media.",
                         )
@@ -205,12 +274,14 @@ class UpdateMediaTask(Task):
                 term_ids.append(str(tid))
 
             # By this point we have a valid media ID and media use tid, so we can update the media use tid.
-            patch_request_json.update({
-                "field_media_use": [
-                    {"target_id": tid, "target_type": "taxonomy_term"}
-                    for tid in term_ids
-                ]
-            })
+            patch_request_json.update(
+                {
+                    "field_media_use": [
+                        {"target_id": tid, "target_type": "taxonomy_term"}
+                        for tid in term_ids
+                    ]
+                }
+            )
             # This call returns a dict with the JSON for the PATCH request to update the media use tid
 
         # Update media status.
@@ -222,15 +293,19 @@ class UpdateMediaTask(Task):
                 return
 
             patch_request_json.update(
-                {"status": [{"value": row["status"].lower() in ["1", "true"] }]}
+                {"status": [{"value": row["status"].lower() in ["1", "true"]}]}
             )
 
         # Add custom (non-required) fields.
         base_media_fields = ["status", "uid", "langcode"]
-        possible_fields = base_media_fields + list(self.field_configs["entity_field_definitions"].keys()) + list(
-            self.required_fields
-            )
-        custom_fields = [f for f in self.ctx["csv"].field_names if f not in possible_fields]
+        possible_fields = (
+            base_media_fields
+            + list(self.field_configs["entity_field_definitions"].keys())
+            + list(self.required_fields)
+        )
+        custom_fields = [
+            f for f in self.ctx["csv"].field_names if f not in possible_fields
+        ]
         if len(custom_fields) > 0:
             ping_media_result = ping_media(self.ctx["config"], media_id, "GET", True)
             if not ping_media_result:
@@ -238,12 +313,23 @@ class UpdateMediaTask(Task):
                     f"Media {media_id} not found or not accessible, skipping updating media.",
                 )
                 return
-            reserved_fields = ["published", "url_alias", "file", "revision_log", "node_id", ]
-            media_field_values = get_media_field_values(self.ctx["config"], row["media_id"])
+            reserved_fields = [
+                "published",
+                "url_alias",
+                "file",
+                "revision_log",
+                "node_id",
+            ]
+            media_field_values = get_media_field_values(
+                self.ctx["config"], row["media_id"]
+            )
             for custom_field in custom_fields:
                 media_has_all_fields = True
                 # If media doesn't have the field, log that fact and skip updating the field.
-                if custom_field not in ping_media_result.keys() and custom_field not in reserved_fields:
+                if (
+                    custom_field not in ping_media_result.keys()
+                    and custom_field not in reserved_fields
+                ):
                     message = f'Media {row["media_id"]} does not have a "{custom_field}" field, skipping update.'
                     self.ctx["log"].warning(message)
                     continue
@@ -251,7 +337,10 @@ class UpdateMediaTask(Task):
                 # Skip updating field if CSV field is empty (other than for 'delete' update mode).
                 # For 'delete' update mode it doesn't matter if there's anything in the CSV field,
                 # but users expect to be able to supply empty values for this operation.
-                if len(row[custom_field].strip()) == 0 and self.ctx["config"]["update_mode"] != "delete":
+                if (
+                    len(row[custom_field].strip()) == 0
+                    and self.ctx["config"]["update_mode"] != "delete"
+                ):
                     continue
 
                 if custom_field not in reserved_fields:
@@ -259,7 +348,9 @@ class UpdateMediaTask(Task):
                     # fields.py, they need to be registered in the following if/elif/else block.
 
                     field = WorkbenchFieldFactory.get_field_handler(
-                        self.field_configs["entity_field_definitions"][custom_field]["field_type"]
+                        self.field_configs["entity_field_definitions"][custom_field][
+                            "field_type"
+                        ]
                     )
                     patch_request_json = field.update(
                         self.ctx["config"],
@@ -285,15 +376,21 @@ class UpdateMediaTask(Task):
         # Delete the old track files which were attached to this media from the server.
         if not self.delete_media_track_files(media_id, media_type, media_body):
             self.ctx["log"].error(
-                "Media at " + self.ctx["config"][
-                    "host"] + "/media/" + media_id + " could not be updated. Please check the log for more details."
+                "Media at "
+                + self.ctx["config"]["host"]
+                + "/media/"
+                + media_id
+                + " could not be updated. Please check the log for more details."
             )
             return
 
         # Update revision log message.
         if is_revisions_enabled(self.ctx, "media", media_type):
-            revision_log_message = (row["revision_log"] if "revision_log" in row and row[
-                "revision_log"] != "" else "Updated by Islandora Workbench.")
+            revision_log_message = (
+                row["revision_log"]
+                if "revision_log" in row and row["revision_log"] != ""
+                else "Updated by Islandora Workbench."
+            )
             revision_log_message_key = "revision_log_message"
             patch_request_json.update(
                 {revision_log_message_key: [{"value": revision_log_message}]}
@@ -304,7 +401,7 @@ class UpdateMediaTask(Task):
         if patch_response.get("status_code", 0) == 204:
             self.ctx["log"].info(
                 f"Media at {self.ctx['config']['host']}/media/{media_id} updated successfully.",
-                log_only=True
+                log_only=True,
             )
         else:
             self.ctx["log"].error(
@@ -314,9 +411,8 @@ class UpdateMediaTask(Task):
         if self.ctx["progress_bar"] is not None:
             self.ctx["progress_bar"].updateAmount(row_number)
 
-
     def delete_media_track_files(
-            self, media_id: str, media_type: str, get_media_response_body: dict
+        self, media_id: str, media_type: str, get_media_response_body: dict
     ) -> bool:
         """Delete the track files attached to the media entity.
 
@@ -330,14 +426,21 @@ class UpdateMediaTask(Task):
             True if the track file was successfully deleted or if there were no track files in the first place, False otherwise.
         """
         # Inspect the JSON response to get the file ID
-        if self.ctx["config"]["media_track_file_fields"][media_type] in get_media_response_body:
-            for track_file in get_media_response_body[self.ctx["config"]["media_track_file_fields"][media_type]]:
+        if (
+            self.ctx["config"]["media_track_file_fields"][media_type]
+            in get_media_response_body
+        ):
+            for track_file in get_media_response_body[
+                self.ctx["config"]["media_track_file_fields"][media_type]
+            ]:
                 try:
                     file_to_delete = str(track_file["target_id"])
-                except Exception as e:  # There is a track file attached to this media, but we can't get its ID
+                except (
+                    Exception
+                ) as e:  # There is a track file attached to this media, but we can't get its ID
                     self.ctx["log"].warning(
                         f'Unable to get track file ID for a track file attached to media ID "{media_id}" ({e}).',
-                        log_only=True
+                        log_only=True,
                     )
                     return False
 
@@ -345,17 +448,17 @@ class UpdateMediaTask(Task):
                 if delete_response:
                     self.ctx["log"].info(
                         f'Successfully deleted track file with ID "{file_to_delete}" attached to media ID "{media_id}".',
-                        log_only=True
+                        log_only=True,
                     )
                 else:
                     self.ctx["log"].warning(
                         f'Unable to delete track file with ID "{file_to_delete}" attached to media ID "{media_id}".',
-                        log_only=True
+                        log_only=True,
                     )
                 return delete_response
         else:
             self.ctx["log"].warning(
                 f"Unable to find track files for media ID {media_id}. Proceeding and assuming there were no track files to begin with.",
-                log_only=True
+                log_only=True,
             )
         return True

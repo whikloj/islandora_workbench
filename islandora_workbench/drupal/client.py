@@ -13,7 +13,12 @@ from requests.models import parse_url
 
 from islandora_workbench.drupal.utils import get_term_id_from_uri, issue_request
 from islandora_workbench.exceptions import WorkbenchException
-from islandora_workbench.utils import integration_supports_field_bundle, clean_image_alt_text, value_is_numeric, convert_semver_to_number
+from islandora_workbench.utils import (
+    integration_supports_field_bundle,
+    clean_image_alt_text,
+    value_is_numeric,
+    convert_semver_to_number,
+)
 
 """This file contains functions for sending or receiving data to/from Drupal and interpreting the responses."""
 
@@ -63,7 +68,9 @@ def ping_islandora(ctx: dict, print_message: bool = True) -> bool:
 
     if print_message:
         if ctx["config"]["secure_ssl_only"] is True:
-            message = "OK, connection to Drupal at " + ctx["config"]["host"] + " verified."
+            message = (
+                "OK, connection to Drupal at " + ctx["config"]["host"] + " verified."
+            )
         else:
             message = (
                 "OK, connection to Drupal at "
@@ -95,7 +102,7 @@ def verify_node_exists_by_key(ctx: dict, csv_row: dict) -> Union[str, bool]:
         row_id = csv_row[ctx["config"]["id_field"]]
         ctx["log"].warning(
             f'Can\'t verify node exists for item in row "{row_id}" since it has no value in its "{endpoint_mapping[0]}" CSV column.',
-            log_only=True
+            log_only=True,
         )
         return False
 
@@ -115,16 +122,17 @@ def verify_node_exists_by_key(ctx: dict, csv_row: dict) -> Union[str, bool]:
         elif len(body) > 1:
             ctx["log"].warning(
                 f'Query to View "{view_url}" found more than one node ({body}). CSV "{endpoint_mapping[0]}" value was {csv_row[endpoint_mapping[0]]}. Workbench skipped this CSV row.',
-                log_only=True
+                log_only=True,
             )
         else:
             return False
     else:
         ctx["log"].warning(
             f"Query to View {view_url} encountered a problem: HTTP status code was {response.status_code}",
-            log_only=True
+            log_only=True,
         )
         return False
+
 
 def get_entity_fields(ctx: dict, entity_type: str, bundle_type: str) -> dict:
     """Get all the fields configured on a bundle.
@@ -150,13 +158,13 @@ def get_entity_fields(ctx: dict, entity_type: str, bundle_type: str) -> dict:
         if integration_supports_field_bundle(ctx)
         else (
             f"{ctx['config']['host']}/islandora_workbench_integration/node_actions/entity_display/{entity_type}/{bundle_type}"
-            if ctx['config']["use_workbench_permissions"]
+            if ctx["config"]["use_workbench_permissions"]
             else f"{ctx['config']['host']}/entity/entity_form_display/{entity_type}.{bundle_type}.default?_format=json"
         )
     )
     response = issue_request(ctx, "GET", fields_endpoint)
     if response.status_code == 404:
-        if ctx['config']["use_workbench_permissions"] is True:
+        if ctx["config"]["use_workbench_permissions"] is True:
             # Could be because the Workbench Integration Module is not compatible with "use_workbench_permissions"
             # or because the specified content type doesn't exist.
             message = f"Workbench cannot determine if content type '{ctx['config']['content_type']}' exists on {ctx['config']['host']}."
@@ -197,13 +205,19 @@ def get_entity_fields(ctx: dict, entity_type: str, bundle_type: str) -> dict:
     else:
         message = "Workbench cannot retrieve field definitions from Drupal."
         message_detail = ""
-        if ctx["config"]["task"] == "create_terms" or ctx["config"]["task"] == "update_terms":
+        if (
+            ctx["config"]["task"] == "create_terms"
+            or ctx["config"]["task"] == "update_terms"
+        ):
             message_detail = f" Check that the vocabulary name identified in your vocab_id config setting is spelled correctly."
-        elif ctx["config"]["task"] == "create" or ctx["config"]["task"] == "create_from_files":
+        elif (
+            ctx["config"]["task"] == "create"
+            or ctx["config"]["task"] == "create_from_files"
+        ):
             message_detail = f" Check that the content type named in your content_type config setting is spelled correctly."
         ctx["log"].error(
             f"{message} See the log for more information.",
-            log_message=f"{message}{message_detail} HTTP response code was {bundle_type_response.status_code}."
+            log_message=f"{message}{message_detail} HTTP response code was {bundle_type_response.status_code}.",
         )
         raise WorkbenchException(message + " See the log for more information.")
 
@@ -238,7 +252,7 @@ def get_entity_field_config(
     """
     field_config_endpoint = (
         f"{ctx['config']['host']}/islandora_workbench_integration/node_actions/field_config/{entity_type}/{bundle_type}/{fieldname}"
-        if ctx['config']['use_workbench_permissions']
+        if ctx["config"]["use_workbench_permissions"]
         else f"{ctx['config']['host']}/entity/field_config/{entity_type}.{bundle_type}.{fieldname}?_format=json"
     )
     field_config_response = issue_request(ctx, "GET", field_config_endpoint)
@@ -272,7 +286,7 @@ def get_entity_field_storage(ctx: dict, fieldname: str, entity_type: str) -> str
     """
     field_storage_endpoint = (
         f"{ctx['config']['host']}/islandora_workbench_integration/node_actions/field_storage_config/{entity_type}/{fieldname}"
-        if ctx['config']['use_workbench_permissions']
+        if ctx["config"]["use_workbench_permissions"]
         else f"{ctx['config']['host']}/entity/field_storage_config/{entity_type}.{fieldname}?_format=json"
     )
     field_storage_response = issue_request(ctx, "GET", field_storage_endpoint)
@@ -282,6 +296,7 @@ def get_entity_field_storage(ctx: dict, fieldname: str, entity_type: str) -> str
         message = "Workbench cannot retrieve field definitions from Drupal. Please confirm that the Field, Field Storage, and Entity Form Display REST resources are enabled."
         ctx["log"].error(message, log_only=True)
         raise WorkbenchException(message)
+
 
 @cached(
     cache=LFUCache(maxsize=20),
@@ -301,7 +316,7 @@ def is_revisions_enabled(ctx: dict, entity_type: str, bundle: str):
     if entity_type not in ["node", "media"]:
         ctx["log"].error(
             f"Invalid entity type {entity_type} passed to is_revisions_enabled function.",
-            log_only=True
+            log_only=True,
         )
         return False
     entity_type_str = "node_type" if entity_type == "node" else "media_type"
@@ -315,7 +330,10 @@ def is_revisions_enabled(ctx: dict, entity_type: str, bundle: str):
         else:
             return False
     except requests.JSONDecodeError as e:
-        ctx["log"].error(f"Error decoding JSON response from {media_type_endpoint}: {e}", log_only=True)
+        ctx["log"].error(
+            f"Error decoding JSON response from {media_type_endpoint}: {e}",
+            log_only=True,
+        )
         return False
 
 
@@ -391,7 +409,7 @@ def ping_entity_reference_view_endpoint(
     if "entity_reference_view_endpoints" not in ctx["config"]:
         ctx["log"].warning(
             "The 'entity_reference_view_endpoints' option in your configuration file does not contain any field-Views endpoint mappings.",
-            log_only=True
+            log_only=True,
         )
         return False
     else:
@@ -399,7 +417,7 @@ def ping_entity_reference_view_endpoint(
         if fieldname not in endpoint_mappings:
             ctx["log"].warning(
                 f'The field "{fieldname}" is not in your "entity_reference_view_endpoints" configuration option.',
-                log_only=True
+                log_only=True,
             )
             return False
 
@@ -411,7 +429,7 @@ def ping_entity_reference_view_endpoint(
         else:
             ctx["log"].warning(
                 f"View REST export ping (GET) on {url} returned a {response.status_code} status code",
-                log_only=True
+                log_only=True,
             )
             return False
 
@@ -494,9 +512,10 @@ def ping_media(
             )
         return False
 
+
 @cached(
     cache=LFUCache(maxsize=20),
-    key=lambda ctx, term_id: hashkey(ctx["config"]["host"], term_id)
+    key=lambda ctx, term_id: hashkey(ctx["config"]["host"], term_id),
 )
 def get_term_name(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
     """Get the term's name and return it. If the term doesn't exist, return False.
@@ -515,6 +534,7 @@ def get_term_name(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
             f'Query for term ID "{term_id}" returned a {response.status_code} status code.'
         )
         return False
+
 
 @cached(
     cache=LFUCache(maxsize=20),
@@ -573,9 +593,15 @@ def get_term_vocab(ctx: dict, term_id: Union[int, str]) -> Union[str, bool]:
         )
         return False
 
+
 @cached(
     cache=LFUCache(maxsize=20),
-    key=lambda ctx, vocab_id, term_name_to_find: hashkey(ctx["config"]["host"], vocab_id, term_name_to_find, ctx["config"].get("check", False)),
+    key=lambda ctx, vocab_id, term_name_to_find: hashkey(
+        ctx["config"]["host"],
+        vocab_id,
+        term_name_to_find,
+        ctx["config"].get("check", False),
+    ),
 )
 def find_term_in_vocab(
     ctx: dict, vocab_id: str, term_name_to_find: str
@@ -631,8 +657,8 @@ def find_term_in_vocab(
         """
 
         # Skipping this and caching the entire function instead.
-        #term_name_for_check_matching = term_name_to_find.lower().strip()
-        #for checked_term in checked_terms:
+        # term_name_for_check_matching = term_name_to_find.lower().strip()
+        # for checked_term in checked_terms:
         #    if (
         #        checked_term["vocab_id"] == vocab_id
         #        and checked_term["name_for_matching"] == term_name_for_check_matching
@@ -643,7 +669,7 @@ def find_term_in_vocab(
         #            return False
 
     # Skipping this and caching the entire function instead.
-    #for newly_created_term in newly_created_terms:
+    # for newly_created_term in newly_created_terms:
     #    if (
     #        newly_created_term["vocab_id"] == vocab_id
     #        and newly_created_term["name_for_matching"]
@@ -668,7 +694,7 @@ def find_term_in_vocab(
         elif len(term_data) > 1:
             ctx["log"].warning(
                 "Warning: See log for important message about duplicate terms within the same vocabulary.",
-                log_message=f'Query for term "{term_name_to_find}" found {len(term_data)} terms with that name in the {vocab_id} vocabulary. Workbench is choosing the first term ID ({term_data[0]["tid"][0]["value"]}).'
+                log_message=f'Query for term "{term_name_to_find}" found {len(term_data)} terms with that name in the {vocab_id} vocabulary. Workbench is choosing the first term ID ({term_data[0]["tid"][0]["value"]}).',
             )
             return term_data[0]["tid"][0]["value"]
         # Term name is found.
@@ -734,9 +760,9 @@ def send_to_term_endpoint(ctx: dict, term: dict):
     if response.status_code == 201:
         term_response_body = response.json()
         tid = term_response_body["tid"][0]["value"]
-        if (ctx["config"]["task"] == "create" or ctx["config"]["task"] == "update") and ctx["config"][
-            "log_term_creation"
-        ] is True:
+        if (
+            ctx["config"]["task"] == "create" or ctx["config"]["task"] == "update"
+        ) and ctx["config"]["log_term_creation"] is True:
             ctx["log"].info(
                 f'Term {tid} ("{term["name"][0]["value"]}") added to vocabulary "{term["vid"][0]["target_id"]}".'
             )
@@ -748,10 +774,11 @@ def send_to_term_endpoint(ctx: dict, term: dict):
     else:
         ctx["log"].warning(
             f"Term '{term['name'][0]['value']}' not created, see log for more details.",
-            log_message=f"Term '{term['name'][0]['value']}' not created, HTTP response code was {response.status_code}, response body was {response.text}."
+            log_message=f"Term '{term['name'][0]['value']}' not created, HTTP response code was {response.status_code}, response body was {response.text}.",
         )
         ctx["log"].error(
-            f'JSON request body used in previous POST to "{term_endpoint}" was {term}.', log_only=True
+            f'JSON request body used in previous POST to "{term_endpoint}" was {term}.',
+            log_only=True,
         )
 
         return False
@@ -765,7 +792,9 @@ def get_term_uuid(ctx: dict, term_id: Union[int, str]) -> str:
     :param term_id: int|string - The term ID.
     :return: str - The term UUID.
     """
-    term_url = ctx["config"]["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json"
+    term_url = (
+        ctx["config"]["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json"
+    )
     response = issue_request(ctx, "GET", term_url)
     term = response.json()
     uuid = term["uuid"][0]["value"]
@@ -823,7 +852,6 @@ def get_mid_from_media_url_alias(ctx: dict, url_alias: str) -> Union[int, bool]:
         url_alias = re.sub(r"^http://", "https://", url_alias, flags=re.IGNORECASE)
         url_alias = f"{url_alias}{parsed.path}"
 
-
     url = url_alias + "?_format=json"
     response = issue_request(ctx, "GET", url)
     if response.status_code != 200:
@@ -860,6 +888,7 @@ def get_tid_from_term_url_alias(ctx: dict, url_alias: str) -> Union[int, bool]:
     else:
         term = response.json()
         return term["tid"][0]["value"]
+
 
 def ping_uid(ctx: dict, uid: Union[int, str]) -> bool:
     """Ping the user to see if it exists.
@@ -931,9 +960,7 @@ def patch_image_alt_text(
         media_endpoint = f"{ctx['config']['host']}/media/{media_id}/edit?_format=json"
 
     get_media_headers = {"Content-Type": "application/json"}
-    get_media_response = issue_request(
-        ctx, "GET", media_endpoint, get_media_headers
-    )
+    get_media_response = issue_request(ctx, "GET", media_endpoint, get_media_headers)
     if get_media_response.status_code == 200:
         get_media_response_body = json.loads(get_media_response.text)
         field_media_image_target_id = get_media_response_body["field_media_image"][0][
@@ -948,7 +975,10 @@ def patch_image_alt_text(
     alt_text = ""
     if "title" in csv_row.keys() and len(csv_row["title"].strip()) > 0:
         alt_text = clean_image_alt_text(csv_row["title"])
-    if "image_alt_text" in csv_row.keys() and len(csv_row["image_alt_text"].strip()) > 0:
+    if (
+        "image_alt_text" in csv_row.keys()
+        and len(csv_row["image_alt_text"].strip()) > 0
+    ):
         alt_text = clean_image_alt_text(csv_row["image_alt_text"])
     # "image_alt_text" can be in "create", "add_alt_text", or "update_alt_text" input CSV.
 
@@ -1002,9 +1032,7 @@ def check_drupal_core_version(ctx: dict) -> None:
 
     core_version_number = convert_semver_to_number(drupal_core_version)
     if core_version_number < tuple([8, 6]):
-        message = (
-            f"Media creation in your version of Drupal ({drupal_core_version}) is less reliable than in Drupal 8.6 or higher."
-        )
+        message = f"Media creation in your version of Drupal ({drupal_core_version}) is less reliable than in Drupal 8.6 or higher."
         ctx["log"].warning(message)
 
 
@@ -1031,5 +1059,3 @@ def service_file_present(ctx: dict, input_str: str) -> bool:
         if name_data["uri"] and name_data["uri"] == service_uri:
             return True
     return False
-
-

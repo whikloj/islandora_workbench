@@ -1,4 +1,3 @@
-
 # These are the Drupal field names on the standard types of media.
 FILE_FIELDS = [
     "field_media_file",

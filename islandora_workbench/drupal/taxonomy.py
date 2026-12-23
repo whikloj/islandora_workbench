@@ -19,7 +19,9 @@ def get_term(ctx: dict, term_id: Union[str, int]) -> Union[dict, None]:
             The term data as a dictionary, or None if the term could not be retrieved.
     """
     response = issue_request(
-        ctx["config"], "GET", ctx["config"]["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json"
+        ctx,
+        "GET",
+        ctx["config"]["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json",
     )
     if response.status_code == 200:
         return response.json()
@@ -28,6 +30,7 @@ def get_term(ctx: dict, term_id: Union[str, int]) -> Union[dict, None]:
             f"Failed to retrieve term with ID {term_id}. HTTP status code: {response.status_code}"
         )
         return None
+
 
 def update_term(ctx: dict, term_id: Union[str, int], term_data: dict) -> dict:
     """Update a term in Drupal by its term ID.
@@ -45,12 +48,15 @@ def update_term(ctx: dict, term_id: Union[str, int], term_data: dict) -> dict:
             Dict with keys 'success', 'status_code' and 'message'.
     """
     response = issue_request(
-        ctx["config"], "PATCH", ctx["config"]["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json", json_data=term_data
+        ctx,
+        "PATCH",
+        ctx["config"]["host"] + "/taxonomy/term/" + str(term_id) + "?_format=json",
+        json_data=term_data,
     )
     result = {
         "success": response.status_code in [200, 204],
         "status_code": response.status_code,
-        "message": response.text
+        "message": response.text,
     }
     if not result["success"]:
         ctx["log"].warning(
@@ -85,6 +91,6 @@ def ping_vocabulary(ctx: dict, vocab_id: str) -> bool:
     else:
         ctx["log"].warning(
             f"Node ping (GET) on {url} returned a {response.status_code} status code.",
-            log_only=True
+            log_only=True,
         )
         return False

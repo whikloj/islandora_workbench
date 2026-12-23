@@ -20,12 +20,24 @@ from islandora_workbench.drupal.utils import get_preprocessed_file_path
 from islandora_workbench.config import WorkbenchConfig
 from islandora_workbench.exceptions import WorkbenchException
 from islandora_workbench.internal import ResponseTimeTracker
-from islandora_workbench.utils import compare_strings, split_geolocation_string, split_link_string, \
-    split_authority_link_string, split_typed_relation_string, split_media_track_string, convert_semver_to_number, \
-    value_is_numeric, get_page_title_from_template, check_file_exists, deduplicate_field_values, \
-    get_mimetype_from_extension, file_is_utf8, paged_content_ignore_file, get_file_hash_from_local
+from islandora_workbench.utils import (
+    compare_strings,
+    split_geolocation_string,
+    split_link_string,
+    split_authority_link_string,
+    split_typed_relation_string,
+    split_media_track_string,
+    convert_semver_to_number,
+    value_is_numeric,
+    get_page_title_from_template,
+    check_file_exists,
+    deduplicate_field_values,
+    get_mimetype_from_extension,
+    file_is_utf8,
+    paged_content_ignore_file,
+    get_file_hash_from_local,
+)
 from tests.workbench_test_class import TestReporter
-
 
 
 class TestCompareStings:
@@ -39,13 +51,9 @@ class TestCompareStings:
         assert res is True
         res = compare_strings("foo bar baz", "foo   bar baz")
         assert res is True
-        res = compare_strings(
-            "Lastname,Firstname", "Lastname, Firstname"
-        )
+        res = compare_strings("Lastname,Firstname", "Lastname, Firstname")
         assert res is True
-        res = compare_strings(
-            "لدولي العاشر ليونيكود--", "لدولي, العاشر []ليونيكود"
-        )
+        res = compare_strings("لدولي العاشر ليونيكود--", "لدولي, العاشر []ليونيكود")
         assert res is True
 
     def test_strings_do_not_match(self):
@@ -62,25 +70,19 @@ class TestSplitGeolocationString:
 
     def test_split_geolocation_string_multiple(self):
         config = {"subdelimiter": "|"}
-        res = split_geolocation_string(
-            config, "30.16667, -120.93333|50.1,-120.5"
-        )
+        res = split_geolocation_string(config, "30.16667, -120.93333|50.1,-120.5")
         assert res[0] == {"lat": "30.16667", "lng": "-120.93333"}
         assert res[1] == {"lat": "50.1", "lng": "-120.5"}
 
     def test_split_geolocation_string_multiple_at_sign(self):
         config = {"subdelimiter": "@"}
-        res = split_geolocation_string(
-            config, "49.16667, -123.93333@50.1,-120.5"
-        )
+        res = split_geolocation_string(config, "49.16667, -123.93333@50.1,-120.5")
         assert res[0] == {"lat": "49.16667", "lng": "-123.93333"}
         assert res[1] == {"lat": "50.1", "lng": "-120.5"}
 
     def test_split_geolocation_string_with_leading_slash(self):
         config = {"subdelimiter": "@"}
-        res = split_geolocation_string(
-            config, r"\+49.16667, -123.93333@\+50.1,-120.5"
-        )
+        res = split_geolocation_string(config, r"\+49.16667, -123.93333@\+50.1,-120.5")
         assert res[0] == {"lat": "+49.16667", "lng": "-123.93333"}
         assert res[1] == {"lat": "+50.1", "lng": "-120.5"}
 
@@ -94,9 +96,7 @@ class TestSplitLinkString:
 
     def test_split_link_string_single(self):
         config = {"subdelimiter": "|"}
-        res = split_link_string(
-            config, "http://www.foo.bar%%Foobar website"
-        )
+        res = split_link_string(config, "http://www.foo.bar%%Foobar website")
         assert res[0] == {"uri": "http://www.foo.bar", "title": "Foobar website"}
 
     def test_split_geolocation_string_multiple(self):
@@ -115,9 +115,7 @@ class TestSplitLinkString:
 
     def test_split_geolocation_string_no_title_multiple(self):
         config = {"subdelimiter": "|"}
-        res = split_link_string(
-            config, "http://foobar.net|http://baz.com%%Baz website"
-        )
+        res = split_link_string(config, "http://foobar.net|http://baz.com%%Baz website")
         assert res[0] == {"uri": "http://foobar.net", "title": "http://foobar.net"}
         assert res[1] == {"uri": "http://baz.com", "title": "Baz website"}
 
@@ -129,7 +127,11 @@ class TestSplitAuthorityLinkString:
         res = split_authority_link_string(
             config, "foo%%http://www.foo.bar%%Foobar website"
         )
-        assert res[0] == {"source": "foo", "uri": "http://www.foo.bar", "title": "Foobar website"}
+        assert res[0] == {
+            "source": "foo",
+            "uri": "http://www.foo.bar",
+            "title": "Foobar website",
+        }
 
     def test_split_geolocation_string_multiple(self):
         config = {"subdelimiter": "|"}
@@ -138,17 +140,19 @@ class TestSplitAuthorityLinkString:
             "bar%%http://foobar.net%%Foobardotnet website|xxx%%http://baz.com%%Baz website",
         )
         assert res[0] == {
-                "source": "bar",
-                "uri": "http://foobar.net",
-                "title": "Foobardotnet website",
-            }
-        assert res[1] == {"source": "xxx", "uri": "http://baz.com", "title": "Baz website"}
+            "source": "bar",
+            "uri": "http://foobar.net",
+            "title": "Foobardotnet website",
+        }
+        assert res[1] == {
+            "source": "xxx",
+            "uri": "http://baz.com",
+            "title": "Baz website",
+        }
 
     def test_split_link_string_no_title_single(self):
         config = {"subdelimiter": "|"}
-        res = split_authority_link_string(
-            config, "foo%%http://www.foo.bar"
-        )
+        res = split_authority_link_string(config, "foo%%http://www.foo.bar")
         assert res[0] == {"source": "foo", "uri": "http://www.foo.bar", "title": ""}
 
     def test_split_geolocation_string_no_title_multiple(self):
@@ -157,24 +161,32 @@ class TestSplitAuthorityLinkString:
             config, "zzz%%http://foobar.net|rrr%%http://baz.com%%Baz website"
         )
         assert res[0] == {"source": "zzz", "uri": "http://foobar.net", "title": ""}
-        assert res[1] == {"source": "rrr", "uri": "http://baz.com", "title": "Baz website"}
+        assert res[1] == {
+            "source": "rrr",
+            "uri": "http://baz.com",
+            "title": "Baz website",
+        }
 
 
 class TestSplitTypedRelationString(unittest.TestCase):
 
     def test_split_typed_relation_string_single(self):
         config = {"subdelimiter": "|"}
-        res = split_typed_relation_string(
-            config, "relators:pht:5", "foo"
-        )
-        assert res[0] == {"target_id": int(5), "rel_type": "relators:pht", "target_type": "foo"}
+        res = split_typed_relation_string(config, "relators:pht:5", "foo")
+        assert res[0] == {
+            "target_id": int(5),
+            "rel_type": "relators:pht",
+            "target_type": "foo",
+        }
 
     def test_split_typed_relation_alpha_numeric_string_single(self):
         config = {"subdelimiter": "|"}
-        res = split_typed_relation_string(
-            config, "aat:300024987:5", "foo"
-        )
-        assert res[0] == {"target_id": int(5), "rel_type": "aat:300024987", "target_type": "foo"}
+        res = split_typed_relation_string(config, "aat:300024987:5", "foo")
+        assert res[0] == {
+            "target_id": int(5),
+            "rel_type": "aat:300024987",
+            "target_type": "foo",
+        }
 
     def test_split_typed_relation_uri_single(self):
         config = {"subdelimiter": "|"}
@@ -182,10 +194,10 @@ class TestSplitTypedRelationString(unittest.TestCase):
             config, "relators:art:https://foo.bar/baz", "foo"
         )
         assert res[0] == {
-                "target_id": "https://foo.bar/baz",
-                "rel_type": "relators:art",
-                "target_type": "foo",
-            }
+            "target_id": "https://foo.bar/baz",
+            "rel_type": "relators:art",
+            "target_type": "foo",
+        }
 
     def test_split_typed_relation_uri_multiple(self):
         config = {"subdelimiter": "|"}
@@ -195,10 +207,10 @@ class TestSplitTypedRelationString(unittest.TestCase):
             "bar",
         )
         assert res[0] == {
-                "target_id": "https://example.com/example1",
-                "rel_type": "relators:pht",
-                "target_type": "bar",
-            }
+            "target_id": "https://example.com/example1",
+            "rel_type": "relators:pht",
+            "target_type": "bar",
+        }
 
         assert res[1] == {
             "target_id": "https://example5.com/example6",
@@ -215,50 +227,62 @@ class TestSplitTypedRelationString(unittest.TestCase):
             "target_id": "London: Bar Press",
             "rel_type": "relators:pbl",
             "target_type": "foopub",
-            }
+        }
 
     def test_split_typed_relation_string_multiple(self):
         config = {"subdelimiter": "|"}
         res = split_typed_relation_string(
             config, "relators:pht:5|relators:con:10", "bar"
         )
-        assert res[0] == {"target_id": int(5), "rel_type": "relators:pht", "target_type": "bar"}
-        assert res[1] == {"target_id": int(10), "rel_type": "relators:con", "target_type": "bar"}
+        assert res[0] == {
+            "target_id": int(5),
+            "rel_type": "relators:pht",
+            "target_type": "bar",
+        }
+        assert res[1] == {
+            "target_id": int(10),
+            "rel_type": "relators:con",
+            "target_type": "bar",
+        }
 
     def test_split_typed_relation_string_multiple_at_sign(self):
         config = {"subdelimiter": "@"}
         res = split_typed_relation_string(
             config, "relators:pht:5@relators:con:10", "baz"
         )
-        assert res[0] == {"target_id": int(5), "rel_type": "relators:pht", "target_type": "baz"}
-        assert res[1] == {"target_id": int(10), "rel_type": "relators:con", "target_type": "baz"}
+        assert res[0] == {
+            "target_id": int(5),
+            "rel_type": "relators:pht",
+            "target_type": "baz",
+        }
+        assert res[1] == {
+            "target_id": int(10),
+            "rel_type": "relators:con",
+            "target_type": "baz",
+        }
 
 
 class TestMediaTrackString:
 
     def test_split_media_track_string_single(self):
         config = {"subdelimiter": "|"}
-        res = split_media_track_string(
-            config, "Transcript:subtitles:en:/path/to/file"
-        )
+        res = split_media_track_string(config, "Transcript:subtitles:en:/path/to/file")
         assert res[0] == {
             "label": "Transcript",
             "kind": "subtitles",
             "srclang": "en",
-                "file_path": "/path/to/file",
-            }
+            "file_path": "/path/to/file",
+        }
 
     def test_split_media_track_string_single_windows(self):
         config = {"subdelimiter": "|"}
-        res = split_media_track_string(
-            config, "Foo:subtitles:en:c:/path/to/file"
-        )
+        res = split_media_track_string(config, "Foo:subtitles:en:c:/path/to/file")
         assert res[0] == {
-                "label": "Foo",
-                "kind": "subtitles",
-                "srclang": "en",
-                "file_path": "c:/path/to/file",
-            }
+            "label": "Foo",
+            "kind": "subtitles",
+            "srclang": "en",
+            "file_path": "c:/path/to/file",
+        }
 
     def test_split_media_track_multiple(self):
         config = {"subdelimiter": "|"}
@@ -267,17 +291,17 @@ class TestMediaTrackString:
             "Bar:subtitles:en:c:/path/to/file.vtt|Baz:subtitles:fr:/path/to/file2.vtt",
         )
         assert res[0] == {
-                "label": "Bar",
-                "kind": "subtitles",
-                "srclang": "en",
-                "file_path": "c:/path/to/file.vtt",
-            }
+            "label": "Bar",
+            "kind": "subtitles",
+            "srclang": "en",
+            "file_path": "c:/path/to/file.vtt",
+        }
         assert res[1] == {
-                "label": "Baz",
-                "kind": "subtitles",
-                "srclang": "fr",
-                "file_path": "/path/to/file2.vtt",
-            }
+            "label": "Baz",
+            "kind": "subtitles",
+            "srclang": "fr",
+            "file_path": "/path/to/file2.vtt",
+        }
 
 
 class TestValidateMediaTrackString:
@@ -308,9 +332,7 @@ class TestValidateMediaTrackString:
         )
         assert res is False
 
-        res = validation.validate_media_track_value(
-            ":subtitles:en:c:/path/to/file.VTT"
-        )
+        res = validation.validate_media_track_value(":subtitles:en:c:/path/to/file.VTT")
         assert res is False
 
         res = validation.validate_media_track_value(
@@ -481,26 +503,18 @@ class TestSetMediaType:
         with open(type_config_file_path, "r") as f:
             single_type_config_file_contents = f.read()
         self.single_type_config_yaml = yaml.load(single_type_config_file_contents)
-        self.ctx = {
-            "log": TestReporter(),
-            "config": {}
-        }
-
+        self.ctx = {"log": TestReporter(), "config": {}}
 
     def test_multi_types_set_media_type(self):
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.txt"
         self.ctx["config"] = self.multi_types_config_yaml
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.txt", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.txt", "file", fake_csv_record)
         assert res == "sometextmedia"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.tif"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.tif", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.tif", "file", fake_csv_record)
         assert res == "file"
 
         fake_csv_record = dict()
@@ -512,9 +526,7 @@ class TestSetMediaType:
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.mp4"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.mp4", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.mp4", "file", fake_csv_record)
         assert res == "video"
 
         fake_csv_record = dict()
@@ -526,51 +538,37 @@ class TestSetMediaType:
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.png"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.png", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.png", "file", fake_csv_record)
         assert res == "image"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.pptx"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.pptx", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.pptx", "file", fake_csv_record)
         assert res == "document"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.pptx"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.Pptx", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.Pptx", "file", fake_csv_record)
         assert res == "document"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.xxx"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.xxx", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.xxx", "file", fake_csv_record)
         assert res == "file"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.wp"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.wp", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.wp", "file", fake_csv_record)
         assert res == "document"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.ogg"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.ogg", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.ogg", "file", fake_csv_record)
         assert res == "video"
 
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/xxx.foo"
-        res = utils.set_media_type(
-            self.ctx, "/tmp/xxx.foo", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/xxx.foo", "file", fake_csv_record)
         assert res == "foomedia"
 
         fake_csv_record = dict()
@@ -597,10 +595,9 @@ class TestSetMediaType:
         fake_csv_record = dict()
         fake_csv_record["file"] = "/tmp/foo.xxx"
         self.ctx["config"] = self.single_type_config_yaml
-        res = utils.set_media_type(
-            self.ctx, "/tmp/foo.xxx", "file", fake_csv_record
-        )
+        res = utils.set_media_type(self.ctx, "/tmp/foo.xxx", "file", fake_csv_record)
         assert res == "barmediatype"
+
 
 class TestGetCsvFromExcel:
     """Note: this tests the extraction of CSV data from Excel only,
@@ -619,7 +616,7 @@ class TestGetCsvFromExcel:
                 "excel_csv_filename": "excel_csv.csv",
                 "id_field": "id",
             },
-            "log": TestReporter()
+            "log": TestReporter(),
         }
 
         self.csv_file_path = os.path.join(
@@ -629,7 +626,6 @@ class TestGetCsvFromExcel:
         yield {}
 
         os.remove(self.csv_file_path)
-
 
     def test_get_csv_from_excel(self, setup):
         csv_cache.get_csv_from_excel(self.ctx)
@@ -1143,8 +1139,7 @@ class TestApplyCsvValueTemplates:
             )
             # Sorry for the inscrutible {{{}}} in the regex quantifier...
             assert re.match(
-                fr"bar -- [A-Za-z0-9]{{{rand_str_length}}}",
-                output_row["field_foo_2"]
+                rf"bar -- [A-Za-z0-9]{{{rand_str_length}}}", output_row["field_foo_2"]
             )
 
     def test_numeric_string_template(self):
@@ -1190,8 +1185,7 @@ class TestApplyCsvValueTemplates:
             )
             # Sorry about the inscrutible {{{rand_str_length}}} in the regex quantifier...
             assert re.match(
-                fr"[A-Za-z0-9]{{{rand_str_length}}}: xxx",
-                output_row["field_foo_2"]
+                rf"[A-Za-z0-9]{{{rand_str_length}}}: xxx", output_row["field_foo_2"]
             )
 
     def test_uuid_template(self):
@@ -1232,7 +1226,7 @@ class TestApplyCsvValueTemplates:
             )
             assert re.match(
                 r"^.{3}:[a-f0-9]{8}-?[a-f0-9]{4}-?4[a-f0-9]{3}-?[89ab][a-f0-9]{3}-?[a-f0-9]{12}$",
-                output_row["field_foo_3"]
+                output_row["field_foo_3"],
             )
 
 
@@ -1252,12 +1246,10 @@ class TestGetPreprocessedFilePath:
                 "oembed_providers": [],
                 "temp_dir": tempfile.gettempdir(),
             },
-            "log": TestReporter()
+            "log": TestReporter(),
         }
 
-        path = get_preprocessed_file_path(
-            ctx, "file", node_csv_record
-        )
+        path = get_preprocessed_file_path(ctx, "file", node_csv_record)
         expected_path = os.path.join(
             ctx["config"]["temp_dir"], node_csv_record["id"], "test-filename.jpg"
         )
@@ -1279,14 +1271,9 @@ class TestGetPreprocessedFilePath:
             "field_for_remote_filename": False,
             "use_node_title_for_remote_filename": True,
         }
-        ctx = {
-            "config": config,
-            "log": TestReporter()
-        }
+        ctx = {"config": config, "log": TestReporter()}
 
-        path = utils.get_preprocessed_file_path(
-            ctx, "file", node_csv_record
-        )
+        path = utils.get_preprocessed_file_path(ctx, "file", node_csv_record)
         expected_path = os.path.join(
             ctx["config"]["temp_dir"], node_csv_record["id"], "Test_Title.jpg"
         )
@@ -1308,10 +1295,7 @@ class TestGetPreprocessedFilePath:
             "field_for_remote_filename": False,
             "use_nid_in_remote_filename": True,
         }
-        ctx = {
-            "config": config,
-            "log": TestReporter()
-        }
+        ctx = {"config": config, "log": TestReporter()}
         path = utils.get_preprocessed_file_path(
             ctx, "file", node_csv_record, node_id=456
         )
@@ -1337,10 +1321,7 @@ class TestGetPreprocessedFilePath:
             "field_for_remote_filename": False,
             "field_for_remote_filename": "field_description",
         }
-        ctx = {
-            "config": config,
-            "log": TestReporter()
-        }
+        ctx = {"config": config, "log": TestReporter()}
 
         path = utils.get_preprocessed_file_path(
             ctx, "file", node_csv_record, node_id=456
@@ -1456,9 +1437,7 @@ class TestMimeTypeFunctions:
         ]
 
         for fixture in fixtures:
-            mimetype = get_mimetype_from_extension(
-                config, fixture["file_path"]
-            )
+            mimetype = get_mimetype_from_extension(config, fixture["file_path"])
             assert fixture["mime_type"] == mimetype
 
     def test_mimeypes_from_extensions_lazy(self):
@@ -1509,9 +1488,7 @@ class TestMimeTypeFunctions:
         ]
 
         for fixture in fixtures:
-            mimetype = get_mimetype_from_extension(
-                config, fixture["file_path"]
-            )
+            mimetype = get_mimetype_from_extension(config, fixture["file_path"])
             assert fixture["mime_type"] == mimetype
 
 
@@ -1522,9 +1499,7 @@ class TestFileIsUtf8:
         with os.scandir(input_files_dir) as files_to_test:
             for file_to_test in files_to_test:
                 if file_to_test.name.startswith("true_"):
-                    is_utf8 = file_is_utf8(
-                        os.path.join(input_files_dir, file_to_test)
-                    )
+                    is_utf8 = file_is_utf8(os.path.join(input_files_dir, file_to_test))
                     assert is_utf8 == True
 
     def test_file_is_not_utf8(self):
@@ -1533,11 +1508,8 @@ class TestFileIsUtf8:
         with os.scandir(input_files_dir) as files_to_test:
             for file_to_test in files_to_test:
                 if file_to_test.name.startswith("false_"):
-                    is_utf8 = file_is_utf8(
-                        os.path.join(input_files_dir, file_to_test)
-                    )
+                    is_utf8 = file_is_utf8(os.path.join(input_files_dir, file_to_test))
                     assert is_utf8 == False
-
 
 
 class TestPagedContentIgnoreFile:
@@ -1659,11 +1631,11 @@ class TestGeneralTests:
     def setup_class(self):
         """Sets up a WorkbenchConfig object with a temporary config file for testing and a patch to
         handle calls to verify the 'host' URL."""
-        #cls.get_patcher = mock.patch(
+        # cls.get_patcher = mock.patch(
         #    "islandora_workbench.config.WorkbenchConfig.requests.sessions.Session.request",
         #    side_effect=mocked_requests_get,
-        #)
-        #cls.get_patcher.start()
+        # )
+        # cls.get_patcher.start()
 
         with tempfile.NamedTemporaryFile(
             mode="w+", delete=False, suffix=".yml"
@@ -1724,9 +1696,16 @@ class TestGeneralTests:
         )
         assert res is None
 
-    @mock.patch("islandora_workbench.drupal.file.issue_request", side_effect=mocked_requests_get)
-    @mock.patch("islandora_workbench.drupal.file.ping_remote_file", side_effect=mocked_requests_get)
-    def test_file_field_remote_404(self, mock_issue_request, mock_ping_remote_file, setup):
+    @mock.patch(
+        "islandora_workbench.drupal.file.issue_request", side_effect=mocked_requests_get
+    )
+    @mock.patch(
+        "islandora_workbench.drupal.file.ping_remote_file",
+        side_effect=mocked_requests_get,
+    )
+    def test_file_field_remote_404(
+        self, mock_issue_request, mock_ping_remote_file, setup
+    ):
         """Tests that create_file returns False if the remote file returns 404."""
         csv_record = dict()
         csv_record["field_file"] = "test_file_missing.txt"
@@ -1810,7 +1789,6 @@ class TestGeneralTests:
 
         with pytest.raises(ValueError):
             get_file_hash_from_local(test_file_path, "sha512")
-
 
     def test_get_config(self, setup):
         """Tests that the override loop in get_config works for things previously checked individually."""
@@ -1918,7 +1896,9 @@ class TestGeneralTests:
         assert result == 404
 
     @mock.patch("islandora_workbench.drupal.node.ping_content_type")
-    def test_get_entity_fields_invalid_content_type(self, mock_ping_content_type, setup):
+    def test_get_entity_fields_invalid_content_type(
+        self, mock_ping_content_type, setup
+    ):
         """Tests that get_entity_fields() exits with the correct error
         message when ping_content_type() reports the configured content
         type doesn't exist (404). Mocks ping_content_type() directly
@@ -1931,9 +1911,7 @@ class TestGeneralTests:
         self.ctx["config"]["content_type"] = "invalid_content_type"
 
         with pytest.raises(WorkbenchException) as exit_return:
-            client.get_entity_fields(
-                self.ctx, "node", "invalid_content_type"
-            )
+            client.get_entity_fields(self.ctx, "node", "invalid_content_type")
 
             expected_message = (
                 "Error: Content type 'invalid_content_type' does not exist on "
@@ -1961,7 +1939,9 @@ class TestDownloadFileFromDrupal:
         "islandora_workbench.drupal.file.find_file_url_in_media",
         return_value="https://example.com/system/files/2026-10/file.jpg",
     )
-    @mock.patch("islandora_workbench.drupal.file.resolve_media_use_term_id", return_value="17")
+    @mock.patch(
+        "islandora_workbench.drupal.file.resolve_media_use_term_id", return_value="17"
+    )
     @mock.patch("islandora_workbench.drupal.file.get_media_list", return_value=[{}])
     def test_download_sends_user_agent(
         self,
@@ -1977,7 +1957,7 @@ class TestDownloadFileFromDrupal:
                 "export_file_directory": export_dir,
                 "secure_ssl_only": True,
                 "user_agent": "Islandora Workbench",
-            }
+            },
         }
 
         """Sites that allow Workbench by its User-Agent must see the
@@ -1993,9 +1973,10 @@ class TestDownloadFileFromDrupal:
         expected_result = os.path.join(export_dir, "file.jpg")
         try:
             assert result == expected_result
-            assert mock_issue_request.call_args.kwargs["headers"] == {"User-Agent": "Islandora Workbench"}
+            assert mock_issue_request.call_args.kwargs["headers"] == {
+                "User-Agent": "Islandora Workbench"
+            }
         finally:
             for filename in os.listdir(export_dir):
                 os.remove(os.path.join(export_dir, filename))
             os.rmdir(export_dir)
-

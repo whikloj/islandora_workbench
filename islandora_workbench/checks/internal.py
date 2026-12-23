@@ -1,4 +1,5 @@
 """Various checks of the internal workings of Islandora Workbench."""
+
 import json
 import logging
 import os
@@ -8,7 +9,10 @@ import sys
 import requests
 
 from islandora_workbench.exceptions import WorkbenchException
-from islandora_workbench.data_io.rollback import get_rollback_config_filepath, get_rollback_csv_filepath
+from islandora_workbench.data_io.rollback import (
+    get_rollback_config_filepath,
+    get_rollback_csv_filepath,
+)
 
 
 def check_rollback_file_path_directories(ctx: dict) -> None:
@@ -39,7 +43,9 @@ def check_rollback_file_path_directories(ctx: dict) -> None:
         raise WorkbenchException("Error: " + message)
 
     if ctx["config"]["check"] is True:
-        ctx["log"].info(f"Rollback CSV file will be written to {rollback_csv_file_path}.")
+        ctx["log"].info(
+            f"Rollback CSV file will be written to {rollback_csv_file_path}."
+        )
 
 
 def check_for_workbench_updates(config: dict) -> None:

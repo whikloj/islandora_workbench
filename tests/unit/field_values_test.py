@@ -3,6 +3,7 @@ Do not require a live Drupal.
 
 Incomplete. Tracking issue is https://github.com/mjordan/islandora_workbench/issues/424.
 """
+
 import re
 
 from unittest import mock
@@ -90,9 +91,7 @@ class TestAuthorityLinkField:
                 ctx, field_definitions, "field_foo", input
             )
             assert output == ["foo%%https://foo.com%%Foo authority record"]
-            assert re.search(
-                r"xxx.*not a valid Authority Link field value", message
-            )
+            assert re.search(r"xxx.*not a valid Authority Link field value", message)
 
 
 def mocked_request_ping_taxonomy_term(*args, **kwargs):
@@ -103,7 +102,8 @@ def mocked_request_ping_taxonomy_term(*args, **kwargs):
 class TestEntityReferenceField:
 
     @mock.patch(
-        "islandora_workbench.drupal.fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
+        "islandora_workbench.drupal.fields.ping_term",
+        side_effect=mocked_request_ping_taxonomy_term,
     )
     def test_entity_reference_field_validate_single(self, mocked_request):
         input = [
@@ -128,14 +128,15 @@ class TestEntityReferenceField:
                 "host": "http://example.host",
                 "export_csv_term_mode": "tid",
                 "subdelimiter": "|",
-            }
+            },
         }
         field = fields.EntityReferenceField()
         output = field.serialize(ctx, field_definitions, "field_subject", input)
         assert "105" == output
 
     @mock.patch(
-        "islandora_workbench.drupal.fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
+        "islandora_workbench.drupal.fields.ping_term",
+        side_effect=mocked_request_ping_taxonomy_term,
     )
     def test_entity_reference_field_validate_two(self, mocked_request):
         input = [
@@ -166,14 +167,15 @@ class TestEntityReferenceField:
                 "host": "http://example.host",
                 "export_csv_term_mode": "tid",
                 "subdelimiter": "|",
-            }
+            },
         }
         field = fields.EntityReferenceField()
         output = field.serialize(ctx, field_definitions, "field_subject", input)
         assert "105|251" == output
 
     @mock.patch(
-        "islandora_workbench.drupal.fields.ping_term", side_effect=mocked_request_ping_taxonomy_term
+        "islandora_workbench.drupal.fields.ping_term",
+        side_effect=mocked_request_ping_taxonomy_term,
     )
     def test_entity_reference_field_validate_not_exist(self, mocked_request):
         input = [
@@ -205,9 +207,8 @@ class TestEntityReferenceField:
                 "host": "http://example.host",
                 "export_csv_term_mode": "tid",
                 "subdelimiter": "|",
-            }
+            },
         }
         field = fields.EntityReferenceField()
         output = field.serialize(ctx, field_definitions, "field_subject", input)
         assert "105|251" == output
-

@@ -1,7 +1,10 @@
 import subprocess
 from typing import Union
 
-from islandora_workbench.drupal.client import get_mid_from_media_url_alias, get_tid_from_term_url_alias
+from islandora_workbench.drupal.client import (
+    get_mid_from_media_url_alias,
+    get_tid_from_term_url_alias,
+)
 from islandora_workbench.drupal.node import get_nid_from_url_alias
 from islandora_workbench.utils import value_is_numeric, execute_subprocess_script
 
@@ -21,9 +24,8 @@ def run_bootstrap_scripts(ctx: dict):
                     f"Bootstrap script {command} failed with exit code {str(return_code)}."
                 )
 
-def execute_bootstrap_script(
-    config, path_to_script: str
-) -> tuple:
+
+def execute_bootstrap_script(config, path_to_script: str) -> tuple:
     """Executes a bootstrap script and returns its output and exit status code.
     :param config: dict - The configuration settings defined by WorkbenchConfig.get_config().
     :param path_to_script: str - The absolute path to the bootstrap script.
@@ -73,7 +75,12 @@ def execute_script_to_run(
             entity_id = get_tid_from_term_url_alias(ctx, entity_id)
 
     try:
-        result, stderrdata = execute_subprocess_script(ctx["config"], path_to_script, config_file_path=ctx["config"]["config_file_path"], entity_id=entity_id)
+        result, stderrdata = execute_subprocess_script(
+            ctx["config"],
+            path_to_script,
+            config_file_path=ctx["config"]["config_file_path"],
+            entity_id=entity_id,
+        )
 
         return result, stderrdata.returncode
     except Exception as e:
@@ -118,7 +125,9 @@ def execute_shutdown_script(
     :param path_to_config_file: str - The absolute path to the Workbench config file
     :return: tuple - The output of the script (stdout) and the script's return code.
     """
-    result, stderrdata = execute_subprocess_script(config, path_to_script, path_to_config_file=path_to_config_file)
+    result, stderrdata = execute_subprocess_script(
+        config, path_to_script, path_to_config_file=path_to_config_file
+    )
 
     if config["show_shutdown_script_output"] is True:
         print(result)
