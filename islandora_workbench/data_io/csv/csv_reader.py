@@ -32,6 +32,7 @@ class CsvReader:
         """Open a CSV file and return a CsvReader instance, loading or creating a sidecar file as needed."""
         source_path = get_source_file_path(ctx)
         path, meta = load_or_create(ctx, source_path, parent_field)
+        ctx["log"].info(f"Original CSV file {source_path} and preprocessed CSV file {path} loaded.")
         meta["delimiter"] = ctx["config"].get("delimiter", ",")
         if "max_cached_rows" in ctx["config"]:
             return cls(path, meta, max_cached_rows=ctx["config"]["max_cached_rows"])
