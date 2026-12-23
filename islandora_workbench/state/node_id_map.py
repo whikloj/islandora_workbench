@@ -1,5 +1,5 @@
 """A simple class to manage the node ID to CSV ID mapping in a SQLite3 database. If query_csv_id_to_node_id_map_for_parents=False then
-use a in-memory database that will not persist between runs but allows for identical usage in the codebase."""
+use an in-memory database that will not persist between runs but allows for identical usage in the codebase."""
 import os.path
 import sqlite3
 from typing import Union, Optional
@@ -13,7 +13,7 @@ def needs_persistent_map(config) -> bool:
     if config["csv_id_to_node_id_map_path"] is False:
         return False
     return (config["query_csv_id_to_node_id_map_for_parents"] is True
-            or bool(config["secondary_tasks"])               # primary
+            or bool(config["secondary_tasks"])  # primary
             or value_is_numeric(config["recovery_mode_starting_from_node_id"]))  # recovery mode
 
 class NodeIdMap:
@@ -24,7 +24,7 @@ class NodeIdMap:
 
     def __init__(self, ctx: dict):
         self.ctx = ctx
-        if needs_persistent_map(self.ctx["config"]):
+        if self.ctx["config"]["csv_id_to_node_id_map_path"] is not False:
             try:
                 str_path = self.ctx["config"]["csv_id_to_node_id_map_path"]
                 if os.path.exists(str_path) and os.path.isfile(str_path):
@@ -137,11 +137,11 @@ class NodeIdMap:
         """
         if parent_csv_id is None:
             query = (
-                f"select node_id from {self.table_name} where {self.get_allowed_hosts()} csv_id = ? and node_id + 0 > ? order by timestamp desc limit 1")
+                f"select node_id from {self.table_name} where {self.get_allowed_hosts()} csv_id = ? and node_id + 0 >= ? order by timestamp desc limit 1")
             values = (csv_id, int(self.ctx["config"]["recovery_mode_starting_from_node_id"]))
         else:
             query = (
-                f"select node_id from {self.table_name} where {self.get_allowed_hosts()} parent_csv_id = ? AND csv_id = ? and node_id + 0 > ? order by timestamp desc limit 1")
+                f"select node_id from {self.table_name} where {self.get_allowed_hosts()} parent_csv_id = ? AND csv_id = ? and node_id + 0 >= ? order by timestamp desc limit 1")
             values = (parent_csv_id, csv_id, int(self.ctx["config"]["recovery_mode_starting_from_node_id"]))
         parent_in_id_map_result = self._conn.execute(query, values)
         result = parent_in_id_map_result.fetchone()

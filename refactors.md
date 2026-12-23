@@ -6,19 +6,42 @@ in only 4 files into a more modular structure.
 
 ## Refactoring Goals
 
-1. The goal was to move all actual code under the `islandora_workbench` namespace but keep the `workbench` file in the root of the module for backwards compatibility.
+1. The goal was to move all actual code under the `islandora_workbench` namespace but keep the `workbench` command in the root of the module for backwards compatibility.
 2. Split the code flow into tasks that can be followed, understood and tested more easily.
 3. Pass a shared context object which can hold configuration, logging and other shared tools/state (i.e. node id map, csv reader, rollback writer, output csv writer)
+4. Move from using a sqlite_manager that accepts SQL to using a specific NodeIdMap class with defined methods for adding, retrieving and checking for node ids.
+
+## Flow of Control
+
+The flow of control in the refactored Islandora Workbench is as follows:
+
+1. The `workbench` command is executed from the command line. This is an alias to the `islandora_workbench.cli::main()` function, which is the entry point for workbench.
+2. The `cli.py` file's `main()` function is executed, which parses the command line arguments and calls the startup function in `startup.py`.
+3. The `startup.py` file creates a `WorkbenchConfig` object and then calls `initialize_context` from `context.py`.
+4. The `initialize_context` function creates and returns a dictionary with the following keys: values.
+
+   "config": the configuration dictionary
+
+   "logger": the Reporter object
+
+   "node_id_map": the NodeIdMap object
+
+5. Back in `startup.py`, the appropriate task is instantiated.
+6. If the task has a `is_use_csv` attribute set to `True`, a `CsvReader` is created and added to the context dictionary with the "csv" key.
+7. The task's `check()` or `run()` method is called, depending on whether the `--check` flag was passed on the command line.
+8. The base task class handles calling common checks and defaults for rows to be processed/checked. The implementing task class handles the specific checks and processing for that task.
+9. Once all rows have been processed/checked, the base task class handles calling any secondary tasks, shutdown tasks and cleanup.
+
 
 ## File Map
 
 - `islandora_workbench/cli.py` - This file contains the main entry point for the CLI and handles argument parsing and dispatching to the appropriate functions.
 - `islandora_workbench/config.py` - This file contains the configuration handling code, it began with moving the `WorkbenchConfig.py` file from the root of the module.
-- `islandora_workbench/context.py` - This file sets up the shared context of all tasks. Some tasks may add their own state objects to the context.
+- `islandora_workbench/context.py` - This file sets up the shared context of all tasks. Overrides the configuration file with any command line arguments and then sets up some of the other resources. Some tasks may add their own state objects to the context.
 - `islandora_workbench/exceptions.py` - This file contains the custom exceptions used throughout the module.
-- `islandora_workbench/export.py` - This file contains the code from workbench_export.py, which handles exporting data from Drupal to CSV.
+- `islandora_workbench/export.py` - This file contains the code from `workbench_export.py`, which handles exporting data from Drupal to CSV.
 - `islandora_workbench/external_scripts.py` - This file contains the code that calls external scripts, such as bootstrap or shutdown functions.
-- `islandora_workbench/startup.py` - This file contains the startup code. It creates a configuration object, initializes the context, overrides the configuration file with any command line arguments and then tries to instantiate and run either `check()` or `run()` on this task.
+- `islandora_workbench/startup.py` - This file contains the startup code. It creates a configuration object, initializes the context, and then tries to instantiate and run either `check()` or `run()` on this task.
 - `islandora_workbench/utils.py` - This file contains general utility functions, these should be the lowest level functions that are used.
 - `islandora_workbench/checks/` - This directory contains the code that performs **general** checks on the input data and configuration. Additional task specific checks are in the relevant `tasks/` files.
 - `islandora_workbench/checks/common.py` - This file contains the common checks that are used by all tasks.
@@ -52,22 +75,22 @@ in only 4 files into a more modular structure.
 
 ## Tasks
 
-The idea behind this refactor was to split up the code by task to avoid searching through a large file to find the checks or code related to a specific task. Each task has its own file, tasks that run for every task are separated into the `checks` directory, specifically in the `internal.py', `common.py` and `csv_checks.py` files.
+The idea behind this refactor was to split up the code by task to avoid searching through a large file to find the checks or code related to a specific task. Each task has its own file, tasks that run for every task are separated into the `checks` directory, specifically in the `internal.py`, `common.py` and `csv_checks.py` files.
 
 The base class (defined in `islandora_workbench/tasks/base.py`) defines the interface for all tasks. Each task class inherits from this base class and implements the abstract methods defined in it. 
 
 ### Required Variables and Methods
 
 An implementing task class must implement the following variables and methods:
-- `required_fields`: this is a tuple of CSV field names that are required for the task to run. If any of these fields are missing from the input CSV a `WorkbenchValidationException` will be raised and processing will stop.
+- `required_fields`: this is a tuple of CSV field names that are required for the task to run if the task's `is_use_csv` attribute is `True`. If any of these fields are missing from the input CSV a `WorkbenchValidationException` will be raised and processing will stop.
 - `required_config_keys`: this is a tuple of configuration keys that are required for the task to run. If any of these keys are missing from the configuration a `WorkbenchValidationException` will be raised and processing will stop.
-- `general_checks(self):`: this method is called once during a `--check` run and is used to perform general checks that are not specific to any row of the input CSV. If any of these checks fail a `WorkbenchValidationException` will be raised and processing will stop.
-- `row_checks(self, row: Union[dict, str], row_number: int):`: this method is called once for each row of the input CSV (returning a `dict`) or each filename in a directory of files (returning a `str`). It is used to perform checks that are specific to each row of the input CSV or each file in the directory. If any of these checks fail a `WorkbenchValidationException` will be raised and processing will stop.
-- `general_process(self)`: this method is called once during a workbench run and is used to perform general processing or setup that is required before processing individual rows. It is also used when a process is handed off to another process, for example, an `export_csv` task hands off the actual exporting to the `CSVExporter` class.
-- `row_process(self, row: Union[dict, str], row_number: int)`: this method is called once for each row of the input CSV (returning a `dict`) or each filename in a directory of files (returning a `str`). It is used to perform processing that is specific to each row of the input CSV or each file in the directory.
+- `general_checks(self):` - this method is called once during a `--check` run and is used to perform general checks that are not specific to any row of the input CSV. If any of these checks fail a `WorkbenchValidationException` will be raised and processing will stop.
+- `row_checks(self, row: Union[dict, str], row_number: int):` - this method is called once for each row of the input CSV (returning a `dict`) or each filename in a directory of files (returning a `str`). It is used to perform checks that are specific to each row of the input CSV or each file in the directory. If any of these checks fail a `WorkbenchValidationException` will be raised and processing will stop.
+- `general_process(self):` - this method is called once during a workbench run and is used to perform general processing or setup that is required before processing individual rows. It is also used when a process is handed off to another process, for example, an `export_csv` task hands off the actual exporting to the `CSVExporter` class.
+- `row_process(self, row: Union[dict, str], row_number: int):` - this method is called once for each row of the input CSV (returning a `dict`) or each filename in a directory of files (returning a `str`). It is used to perform processing that is specific to each row of the input CSV or each file in the directory.
 
 ### Other Methods
 These are optional methods that either have a default implementation or are built in anticipation of future functionality. They can be overridden by the implementing task class if needed.
-- `finish_checks(self)`: this method is called once after all rows have been processed during a `--check` run. It is used to perform any final checks or to report on any checks that have been tracking during the row processing.
-- `finish_process(self)`: this method is called once after all rows have been processed during a workbench run. It is used to perform any final processing or to report on any processing that has been tracking during the row processing. **\*\* This process has a default implementation, so if you override it you must call `super().finish_process()` at the end of your implementation to ensure that the secondary tasks, shutdown tasks and cleanup is completed.**
-- `rows(self)`: this method returns a generator that yields individual rows that will be processed by the `row_checks()` and `row_process()` methods. The default implementation returns a generator that yields each row of the input CSV as a `dict`. Except in the `create_from_files` task, which overrides this method to yield a filename string for each file in the input directory. This only current restriction is that the `row_checks()` and `row_process()` methods only accept either a `dict` or a `str` as their first argument.
+- `finish_checks(self):` - this method is called once after all rows have been processed during a `--check` run. It is used to perform any final checks or to report on any checks that have been tracking during the row processing.
+- `finish_process(self): ` -  this method is called once after all rows have been processed during a workbench run. It is used to perform any final processing or to report on any processing that has been tracking during the row processing. **\*\* This process has a default implementation, so if you override it you must call `super().finish_process()` at the end of your implementation to ensure that the secondary tasks, shutdown tasks and cleanup is completed.**
+- `rows(self):` - this method returns a generator that yields individual rows that will be processed by the `row_checks()` and `row_process()` methods. The default implementation returns a generator that yields each row of the input CSV as a `dict`. Except in the `create_from_files` task, which overrides this method to yield a filename string for each file in the input directory. This only current restriction is that the `row_checks()` and `row_process()` methods only accept either a `dict` or a `str` as their first argument.

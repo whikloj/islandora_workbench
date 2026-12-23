@@ -15,12 +15,12 @@ import requests
 import json
 import shutil
 
-sys.path.append(str(Path(os.path.abspath(__file__)).parent.parent))
-from workbench_test_class import (
+from tests.workbench_test_class import (
     WorkbenchTest,
     collect_nids_from_create_output,
     cleanup_paths,
     WB_INTEGRATION_TEST_HOST,
+    run_workbench
 )
 
 
@@ -66,15 +66,14 @@ class TestCreateRecoveryMode(WorkbenchTest):
             part_configuration
         )
         stale_create_cmd = [
-            "./workbench",
             "--config",
             create_stale_config_file_path,
         ]
 
-        stale_create_output = subprocess.check_output(
+        proc = run_workbench(
             stale_create_cmd, cwd=self.workbench_dir
         )
-        stale_create_output = stale_create_output.decode().strip()
+        stale_create_output = proc.stdout.strip()
 
         stale_nids = collect_nids_from_create_output(stale_create_output)
 
@@ -88,15 +87,14 @@ class TestCreateRecoveryMode(WorkbenchTest):
             # Create 10 nodes to simulate the nodes that were successfully created before
             # the create task got "interrupted". This uses exact same configuration as above.
             part_create_cmd = [
-                "./workbench",
                 "--config",
                 create_stale_config_file_path,
             ]
 
-            part_create_output = subprocess.check_output(
+            proc = run_workbench(
                 part_create_cmd, cwd=self.workbench_dir
             )
-            part_create_output = part_create_output.decode().strip()
+            part_create_output = proc.stdout.strip()
 
             part_nids = collect_nids_from_create_output(part_create_output)
 
@@ -121,17 +119,16 @@ class TestCreateRecoveryMode(WorkbenchTest):
             )
 
             full_create_cmd = [
-                "./workbench",
                 "--config",
                 create_full_config_file_path,
                 "--recovery_mode_starting_from_node_id",
                 part_nids[0],
             ]
 
-            full_create_output = subprocess.check_output(
+            proc = run_workbench(
                 full_create_cmd, cwd=self.workbench_dir
             )
-            full_create_output = full_create_output.decode().strip()
+            full_create_output = proc.stdout.strip()
             full_nids = collect_nids_from_create_output(full_create_output)
 
             # If only 12 nodes were created, recovery mode worked.
@@ -140,33 +137,30 @@ class TestCreateRecoveryMode(WorkbenchTest):
 
             for nid in stale_nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_stale_config_file_path,
                     "--quick_delete_node",
                     WB_INTEGRATION_TEST_HOST + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             for nid in part_nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_stale_config_file_path,
                     "--quick_delete_node",
                     WB_INTEGRATION_TEST_HOST + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             for nid in full_nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_full_config_file_path,
                     "--quick_delete_node",
                     WB_INTEGRATION_TEST_HOST + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 os.path.join(
@@ -209,15 +203,14 @@ class TestCreateRecoveryMode(WorkbenchTest):
         # First create 10 "stale" nodes to populate the CSV ID to node ID map with IDs
         # that will be duplicates of ones created in the next block.
         stale_create_cmd = [
-            "./workbench",
             "--config",
             create_stale_config_file_path,
         ]
 
-        stale_create_output = subprocess.check_output(
+        proc = run_workbench(
             stale_create_cmd, cwd=self.workbench_dir
         )
-        stale_create_output = stale_create_output.decode().strip()
+        stale_create_output = proc.stdout.strip()
         stale_nids = collect_nids_from_create_output(stale_create_output)
 
         # These are variables we need in the "finally" block below, which might not be set in the try block.
@@ -230,15 +223,14 @@ class TestCreateRecoveryMode(WorkbenchTest):
             # Create 10 nodes to simulate the nodes that were successfully created before
             # the create task got "interrupted". Uses exact same configuration as above.
             part_create_cmd = [
-                "./workbench",
                 "--config",
                 create_stale_config_file_path,
             ]
 
-            part_create_output = subprocess.check_output(
+            proc = run_workbench(
                 part_create_cmd, cwd=self.workbench_dir
             )
-            part_create_output = part_create_output.decode().strip()
+            part_create_output = proc.stdout.strip()
             part_nids = collect_nids_from_create_output(part_create_output)
 
             assert len(part_nids) == 10
@@ -262,17 +254,16 @@ class TestCreateRecoveryMode(WorkbenchTest):
             )
 
             full_create_cmd = [
-                "./workbench",
                 "--config",
                 create_full_config_file_path,
                 "--recovery_mode_starting_from_node_id",
                 part_nids[0],
             ]
 
-            full_create_output = subprocess.check_output(
+            proc = run_workbench(
                 full_create_cmd, cwd=self.workbench_dir
             )
-            full_create_output = full_create_output.decode().strip()
+            full_create_output = proc.stdout.strip()
             full_nids = collect_nids_from_create_output(full_create_output)
 
             # If only 12 nodes were created, recovery mode worked.
@@ -309,33 +300,30 @@ class TestCreateRecoveryMode(WorkbenchTest):
         finally:
             for nid in stale_nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_stale_config_file_path,
                     "--quick_delete_node",
                     WB_INTEGRATION_TEST_HOST + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             for nid in part_nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_stale_config_file_path,
                     "--quick_delete_node",
                     WB_INTEGRATION_TEST_HOST + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             for nid in full_nids:
                 quick_delete_cmd = [
-                    "./workbench",
                     "--config",
                     create_full_config_file_path,
                     "--quick_delete_node",
                     WB_INTEGRATION_TEST_HOST + "/node/" + nid,
                 ]
-                subprocess.check_output(quick_delete_cmd, cwd=self.workbench_dir)
+                run_workbench(quick_delete_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 os.path.join(
@@ -382,15 +370,14 @@ class TestCreateRecoveryMode(WorkbenchTest):
         # First create 2 books, each with 10 pages. to populate the map with "stale" nodes
         # that will be duplicates of ones created in the next block.
         stale_create_cmd = [
-            "./workbench",
             "--config",
             create_stale_config_file_path,
         ]
 
-        stale_create_output = subprocess.check_output(
+        proc = run_workbench(
             stale_create_cmd, cwd=self.workbench_dir
         )
-        stale_create_output = stale_create_output.decode().strip()
+        stale_create_output = proc.stdout.strip()
         stale_nids = collect_nids_from_create_output(stale_create_output)
 
         # These are variables we need in the "finally" block below, which might not be set in the try block.
@@ -407,11 +394,10 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 "rollback_paged_full.yml",
             )
             rollback_stale_cmd = [
-                "./workbench",
                 "--config",
                 rollback_stale_config_file_path,
             ]
-            subprocess.check_output(rollback_stale_cmd, cwd=self.workbench_dir)
+            run_workbench(rollback_stale_cmd, cwd=self.workbench_dir)
 
             # Then load the "part" content - 1 book node and 6 page nodes.
             part_configuration = {
@@ -434,15 +420,14 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 part_configuration
             )
             create_part_cmd = [
-                "./workbench",
                 "--config",
                 create_part_config_file_path,
             ]
 
-            part_create_output = subprocess.check_output(
+            proc = run_workbench(
                 create_part_cmd, cwd=self.workbench_dir
             )
-            part_create_output = part_create_output.decode().strip()
+            part_create_output = proc.stdout.strip()
             part_nids = collect_nids_from_create_output(part_create_output)
 
             assert len(part_nids) == 7
@@ -482,17 +467,16 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 recovery_mode_create_configuration
             )
             recovery_mode_create_cmd = [
-                "./workbench",
                 "--config",
                 recovery_mode_create_config_file_path,
                 "--recovery_mode_starting_from_node_id",
                 recovery_mode_start_from_node_id,
             ]
 
-            recovery_mode_create_output = subprocess.check_output(
+            proc = run_workbench(
                 recovery_mode_create_cmd, cwd=self.workbench_dir
             )
-            recovery_mode_create_output = recovery_mode_create_output.decode().strip()
+            recovery_mode_create_output = proc.stdout.strip()
             recovery_mode_create_nids = collect_nids_from_create_output(
                 recovery_mode_create_output
             )
@@ -577,11 +561,10 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 "rollback_paged_part.yml",
             )
             rollback_part_cmd = [
-                "./workbench",
                 "--config",
                 rollback_part_config_file_path,
             ]
-            subprocess.check_output(rollback_part_cmd, cwd=self.workbench_dir)
+            run_workbench(rollback_part_cmd, cwd=self.workbench_dir)
 
             # Delete the nodes and media created during the "full" ingest.
             rollback_full_config_file_path = os.path.join(
@@ -591,11 +574,10 @@ class TestCreateRecoveryMode(WorkbenchTest):
                 "rollback_paged_full.yml",
             )
             rollback_full_cmd = [
-                "./workbench",
                 "--config",
                 rollback_full_config_file_path,
             ]
-            subprocess.check_output(rollback_full_cmd, cwd=self.workbench_dir)
+            run_workbench(rollback_full_cmd, cwd=self.workbench_dir)
 
             cleanup_paths(
                 os.path.join(

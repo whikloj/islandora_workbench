@@ -814,7 +814,7 @@ class CreateTask(Task):
                 and value_is_numeric(self.ctx["config"]["recovery_mode_starting_from_node_id"])
         ):
             mapping_count = self.ctx["node_map"].get_count()
-            if len(mapping_count) > 0:
+            if mapping_count > 0:
                 last_node_id, last_csv_id = self.ctx["node_map"].get_last_ids()
                 if self.ctx["config"]["paged_content_from_directories"] is True:
                     in_map_message = (
@@ -896,7 +896,7 @@ class CreateTask(Task):
         ):
             # This is recovery mode specific code.
             nid_in_map = self.ctx["node_map"].get_node_id_recovery_mode(row[self.ctx["config"]["id_field"]])
-            if nid_in_map is not False:
+            if nid_in_map is not None:
                 message = f"Item in row {row[self.ctx['config']['id_field']]} has already been ingested at ({self.ctx['config']['host']}/node/{nid_in_map}), skipping it."
                 self.ctx["log"].info(message)
 
@@ -908,7 +908,7 @@ class CreateTask(Task):
 
             # If we have gotten this far, the current row has not been created in Drupal.
             if "parent_id" in self.ctx["csv"].field_names and len(row["parent_id"]) > 0:
-                parent_in_id_map_result = self.ctx["node_map"].get_node_id_from_recovery_mode(row["parent_id"])
+                parent_in_id_map_result = self.ctx["node_map"].get_node_id_recovery_mode(row["parent_id"])
                 if len(parent_in_id_map_result) > 0:
                     row["field_member_of"] = str(parent_in_id_map_result[0][0])
                 else:
@@ -1324,7 +1324,7 @@ class CreateTask(Task):
                 and parent_id is not None
             ):
                 nid_in_map = self.ctx["node_map"].get_node_id_recovery_mode(page_file_name, parent_id)
-                if nid_in_map is not False:
+                if nid_in_map is not None:
                     message = f"Page/child file {page_file_name} has already been ingested at ({self.ctx['config']['host']}/node/{nid_in_map}), skipping it."
                     self.ctx["log"].info(message)
                     continue

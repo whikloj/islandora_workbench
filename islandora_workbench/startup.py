@@ -1,7 +1,5 @@
 import argparse
 import datetime
-import json
-import os
 
 from islandora_workbench.config import WorkbenchConfig, print_config, do_overrides
 from islandora_workbench.context import initialize_context
@@ -17,9 +15,8 @@ def startup(args: argparse.Namespace):
     :return: A dictionary containing the application context and logger.
     """
     wc = WorkbenchConfig(args)
-    context = initialize_context(wc.get_config(), wc.get_logger())
+    context = initialize_context(wc.get_config(), args, wc.get_logger())
     try:
-        do_overrides(context, args)
 
         if args.print_config:
             print_config(context)
