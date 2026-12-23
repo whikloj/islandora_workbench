@@ -78,7 +78,7 @@ jobs:
       - name: Install dependencies  
         run: |  
           python -m pip install --upgrade pip  
-          python -m pip install .
+          python -m pip install '.[dev]'
 
           # disable media standalone URL
           docker exec isle-site-template-drupal-1 drush config:set media.settings standalone_url FALSE -y
